@@ -11,7 +11,7 @@ from app.content.week_plan import DEMO_WEEK, is_valid_week
 UNLOCKED_FORMAL_WEEKS = 0
 
 # Practice week stays available for briefing / system walkthrough.
-DEMO_WEEK_OPEN = True
+DEMO_WEEK_OPEN = False
 
 
 def is_week_open_for_students(week: int | None) -> bool:

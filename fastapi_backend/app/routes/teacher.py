@@ -680,10 +680,19 @@ async def teacher_student_summary(
     feedback_ok_stages = 0
     safety_event_count = 0
     high_risk_safety_event_count = 0
+    prompt_view_count = 0
     submitted_fields = _extract_submission_research_fields(None)
 
     if session:
         interaction_count, last_activity_at = await _session_message_stats(db, session, week)
+        prompt_res = await db.execute(
+            select(OridWeeklyResearchSummary.guide_use_count).where(
+                OridWeeklyResearchSummary.user_id == student_id,
+                OridWeeklyResearchSummary.session_id == session.id,
+                OridWeeklyResearchSummary.week == week,
+            )
+        )
+        prompt_view_count = int(prompt_res.scalar() or 0)
         feedback_lower, feedback_upper = await _week_chat_bounds(db, session, week)
         writing_res = await db.execute(
             select(OridWeekSubmission).where(
@@ -765,6 +774,8 @@ async def teacher_student_summary(
         feedback_ok_stages=feedback_ok_stages,
         safety_event_count=safety_event_count,
         high_risk_safety_event_count=high_risk_safety_event_count,
+        condition=_research_condition_for_student(student),
+        prompt_view_count=prompt_view_count,
     )
 
 

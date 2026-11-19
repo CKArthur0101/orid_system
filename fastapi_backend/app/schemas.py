@@ -531,6 +531,14 @@ class TeacherStudentSummary(BaseModel):
     feedback_ok_stages: int = 0
     safety_event_count: int = 0
     high_risk_safety_event_count: int = 0
+    condition: str = Field(
+        default="experimental",
+        description="研究組別：experimental / control（由 User.orid_condition 推得）。",
+    )
+    prompt_view_count: int = Field(
+        default=0,
+        description="該週固定提示使用次數（控制組用；取自研究摘要 guide_use_count，明確使用才計，翻頁不計）。",
+    )
 
     @field_serializer("last_activity_at")
     def _ser_last_activity_at_summary(self, v: datetime | None) -> str | None:

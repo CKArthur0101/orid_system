@@ -9,10 +9,10 @@ export const ORID_TOTAL_WEEKS = PLAN_TOTAL_WEEKS;
 export const ORID_UNLOCKED_WEEKS = 0;
 
 /** 系統練習／說明用體驗週是否開放（與正式 1–7 分開）。 */
-export const ORID_DEMO_WEEK_OPEN = true;
+export const ORID_DEMO_WEEK_OPEN = false;
 
 /** 前測／後測電子書是否可點開。說明階段先關閉，仍顯示書名。 */
-export const ORID_PRETEST_OPEN = false;
+export const ORID_PRETEST_OPEN = true;
 export const ORID_POSTTEST_OPEN = false;
 
 export function oridWeekIsAccessible(week: number): boolean {

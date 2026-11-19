@@ -82,6 +82,10 @@ type StudentSummary = {
   feedback_ok_stages: number;
   safety_event_count: number;
   high_risk_safety_event_count: number;
+  /** experimental / control（後端由 User.orid_condition 推得） */
+  condition?: string;
+  /** 該週固定提示使用次數（控制組用） */
+  prompt_view_count?: number;
 };
 
 type OridChatLogRow = {
@@ -1016,6 +1020,15 @@ export default function TeacherDashboardPage() {
                         ) : chatError ? (
                           <div className={`bg-amber-50 p-4 text-sm text-amber-800 ${recordsScrollClass}`}>
                             {chatError}
+                          </div>
+                        ) : chatMessages.length === 0 && studentDetail.condition === "control" ? (
+                          <div
+                            className={`flex flex-col items-center justify-center gap-1 px-4 text-center ${recordsScrollClass}`}
+                          >
+                            <p className="text-base font-medium text-amber-950">
+                              本週固定提示使用 {studentDetail.prompt_view_count ?? 0} 次
+                            </p>
+                            <p className="text-xs text-amber-800/55">控制組無個人化 AI 對話，僅統計固定提示使用次數。</p>
                           </div>
                         ) : chatMessages.length === 0 ? (
                           <div
