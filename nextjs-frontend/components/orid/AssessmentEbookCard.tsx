@@ -1,4 +1,7 @@
-import { oridAssessmentIsOpen } from "@/lib/orid-week-access";
+import {
+  ORID_PRETEST_FINISHED,
+  oridAssessmentIsOpen,
+} from "@/lib/orid-week-access";
 
 type AssessmentKind = "pre" | "post";
 
@@ -38,12 +41,19 @@ export function AssessmentEbookCard({ kind }: { kind: AssessmentKind }) {
   const copy = COPY[kind];
   const book = ASSESSMENT_EBOOKS[kind];
   const open = oridAssessmentIsOpen(kind);
+  const finishedClosed = !open && kind === "pre" && ORID_PRETEST_FINISHED;
   const shellClass = [
     "kid-shell flex min-h-[120px] w-full max-w-xl overflow-hidden",
     open
       ? "cursor-pointer transition-all hover:scale-[1.01] hover:border-amber-600/40 hover:shadow-lg active:scale-[0.99]"
-      : "border-dashed border-amber-500/35 opacity-90",
+      : finishedClosed
+        ? "border-amber-500/30 opacity-95"
+        : "border-dashed border-amber-500/35 opacity-90",
   ].join(" ");
+
+  const closedHint = finishedClosed ? "前測已完成" : "尚未開放・請等老師通知";
+  const closedBadge = finishedClosed ? "已完成" : "🔒 尚未開放";
+  const closedAria = finishedClosed ? "已完成" : "尚未開放";
 
   const body = (
     <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3.5 sm:gap-3 sm:p-4 lg:p-5">
@@ -70,7 +80,7 @@ export function AssessmentEbookCard({ kind }: { kind: AssessmentKind }) {
           《{book.title}》
         </p>
         <p className={`mt-1 text-xs sm:text-sm ${open ? "text-amber-900/55" : "text-amber-900/45"}`}>
-          {open ? copy.hint : "尚未開放・請等老師通知"}
+          {open ? copy.hint : closedHint}
         </p>
       </div>
       {open ? (
@@ -81,8 +91,14 @@ export function AssessmentEbookCard({ kind }: { kind: AssessmentKind }) {
           {copy.cta}
         </span>
       ) : (
-        <span className="inline-flex w-fit rounded-full border-2 border-dashed border-amber-500/40 bg-amber-50/50 px-3.5 py-1.5 text-sm font-semibold text-amber-800/55 sm:px-4 sm:py-2 sm:text-base">
-          🔒 尚未開放
+        <span
+          className={`inline-flex w-fit rounded-full border-2 px-3.5 py-1.5 text-sm font-semibold sm:px-4 sm:py-2 sm:text-base ${
+            finishedClosed
+              ? "border-amber-600/35 bg-amber-100/70 text-amber-900/75"
+              : "border-dashed border-amber-500/40 bg-amber-50/50 text-amber-800/55"
+          }`}
+        >
+          {closedBadge}
         </span>
       )}
     </div>
@@ -90,7 +106,7 @@ export function AssessmentEbookCard({ kind }: { kind: AssessmentKind }) {
 
   if (!open) {
     return (
-      <div className={shellClass} aria-label={`${copy.heading}：尚未開放`} aria-disabled="true">
+      <div className={shellClass} aria-label={`${copy.heading}：${closedAria}`} aria-disabled="true">
         {body}
       </div>
     );

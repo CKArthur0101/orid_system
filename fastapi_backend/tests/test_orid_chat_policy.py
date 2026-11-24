@@ -129,6 +129,69 @@ def test_synonym_自己吃_vs_獨占_not_factual_error():
     assert r_draft_meets_pass_bar(draft) is True
 
 
+def test_soften_overstrict_枯枝_nitpick_prefers_incomplete_or_pass():
+    """B3: 「枯枝」近義挑剔不得蓋過未寫完半句；內容已足則直接通過。"""
+    book_pack = orid.BOOK_PACK_BY_WEEK[1]
+    incomplete = (
+        "一開始阿松爺爺都不給別人吃柿子，後來只給哎喲奶奶枯枝和葉子，"
+        "孩子們拿去玩得很開心。我印象最深的是。"
+    )
+    ok, missing, suggestions = grounding.soften_overstrict_grounding_feedback(
+        incomplete,
+        book_pack,
+        "O",
+        False,
+        ["「枯枝」的用途需要寫得更符合故事。"],
+        ["書裡這一段比較像怎樣？"],
+    )
+    assert ok is False
+    assert any("還沒寫完" in m for m in missing)
+    assert not any("枯枝" in m for m in missing)
+
+    complete = (
+        "一開始阿松爺爺都不給別人吃柿子，後來只給哎喲奶奶枯枝和葉子，"
+        "孩子們拿去玩得很開心，院子裡變得很熱鬧。"
+    )
+    ok2, missing2, suggestions2 = grounding.soften_overstrict_grounding_feedback(
+        complete,
+        book_pack,
+        "O",
+        False,
+        ["「枯枝」的用途需要寫得更符合故事。"],
+        ["可以改成書裡比較像的說法。"],
+    )
+    assert ok2 is True
+    assert missing2 == []
+    assert suggestions2 == []
+
+
+def test_soften_rejects_false_項鍊娃娃_inconsistency():
+    """書裡有葉子項鍊／娃娃；不得因『情節不一致』擋通過。"""
+    book_pack = orid.BOOK_PACK_BY_WEEK[1]
+    draft = (
+        "一開始阿松爺爺都不給別人吃柿子。後來哎喲奶奶搬來，他只給柿子蒂；"
+        "隔天孩子們用柿子蒂打陀螺。樹上沒柿子後他又給枯葉，"
+        "哎喲奶奶和孩子們把葉子做成項鍊和娃娃。後來他把葉子打落藏起來，"
+        "最後連樹枝也給了出去，孩子們用樹枝串麵糰烤麵包，院子裡更熱鬧。"
+    )
+    ok, missing, suggestions = grounding.soften_overstrict_grounding_feedback(
+        draft,
+        book_pack,
+        "O",
+        False,
+        ["「把葉子做成項鍊和娃娃」這件事和教材情節不一致，需要確認葉子那段實際發生的事。"],
+        ["葉子那一段，故事裡大家做了什麼？"],
+    )
+    assert ok is True
+    assert missing == []
+    assert suggestions == []
+    assert grounding._feedback_rejects_book_supported_quote(
+        draft,
+        book_pack,
+        "「把葉子做成項鍊和娃娃」這件事和教材情節不一致",
+    ) is True
+
+
 @pytest.mark.parametrize(
     ("week", "draft", "checker_span"),
     [

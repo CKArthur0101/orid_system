@@ -76,9 +76,10 @@ class UserUpdate(schemas.BaseUserUpdate):
 
 
 class OridMeCapabilitiesRead(BaseModel):
-    """與後端 ORID_FORCE_NEW_ALLOWLIST 一致，供前端決定是否顯示強制開新 session。"""
+    """與後端 ORID_FORCE_NEW_ALLOWLIST／週次預覽清單一致，供前端決定能力與可進週次。"""
 
     orid_can_force_new: bool
+    unlocked_formal_weeks: int = 0
 
 
 # ----------------------------

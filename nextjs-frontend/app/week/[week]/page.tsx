@@ -38,7 +38,7 @@ import {
   DRAFT_SAVE_ENCOURAGEMENT,
   STAGE_MISSION_META,
 } from "@/lib/orid-mission-copy";
-import { oridWeekIsAccessible } from "@/lib/orid-week-access";
+import { ORID_UNLOCKED_WEEKS, oridWeekIsAccessible } from "@/lib/orid-week-access";
 import { ORID_STAGE_THEME } from "@/lib/orid-stage-theme";
 import { parseFeedbackNarration } from "@/lib/parse-feedback-narration";
 
@@ -566,10 +566,10 @@ export default function WeekBookPage() {
   const weekNum = Number(weekStr);
 
   if (!weekStr || Number.isNaN(weekNum)) return <div className="p-6 text-lg">週次格式不正確</div>;
-  if (!oridWeekIsAccessible(weekNum))
-    return <div className="p-6 text-lg">此週次尚未開放</div>;
 
   const [loading, setLoading] = useState(false);
+  /** null = capabilities 尚未載入；之後用伺服器回傳的個人可進週次上限。 */
+  const [unlockedFormalWeeks, setUnlockedFormalWeeks] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [readingId, setReadingId] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -887,11 +887,19 @@ export default function WeekBookPage() {
           signal: ac.signal,
           cache: "no-store",
         });
-        if (!r.ok) return;
+        if (!r.ok) {
+          setUnlockedFormalWeeks(ORID_UNLOCKED_WEEKS);
+          return;
+        }
         const cap = await r.json();
         setOridCanForceNew(!!cap?.orid_can_force_new);
+        setUnlockedFormalWeeks(
+          typeof cap?.unlocked_formal_weeks === "number"
+            ? cap.unlocked_formal_weeks
+            : ORID_UNLOCKED_WEEKS,
+        );
       } catch {
-        // ignore
+        setUnlockedFormalWeeks(ORID_UNLOCKED_WEEKS);
       }
     })();
     return () => ac.abort();
@@ -1142,6 +1150,8 @@ export default function WeekBookPage() {
 
   useEffect(() => {
     if (sessionId) return;
+    if (unlockedFormalWeeks === null) return;
+    if (!oridWeekIsAccessible(weekNum, unlockedFormalWeeks)) return;
     let cancelled = false;
 
     (async () => {
@@ -1198,7 +1208,7 @@ export default function WeekBookPage() {
     return () => {
       cancelled = true;
     };
-  }, [weekNum, sessionId, forceNewOnce, conditionFromUrl]);
+  }, [weekNum, sessionId, forceNewOnce, conditionFromUrl, unlockedFormalWeeks]);
 
   useEffect(() => {
     if (!sessionId || historyLoaded) return;
@@ -1960,6 +1970,13 @@ export default function WeekBookPage() {
     } finally {
       setWritingSubmitting(false);
     }
+  }
+
+  if (unlockedFormalWeeks === null) {
+    return <div className="p-6 text-lg">載入中…</div>;
+  }
+  if (!oridWeekIsAccessible(weekNum, unlockedFormalWeeks)) {
+    return <div className="p-6 text-lg">此週次尚未開放</div>;
   }
 
   return (

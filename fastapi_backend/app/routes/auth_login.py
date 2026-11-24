@@ -1,4 +1,4 @@
-"""Login route with a per-account failure lock. Passwords are not logged or stored."""
+"""Login route. Optional per-account failure lock (disabled for classroom)."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -12,9 +12,15 @@ from fastapi_users.router.common import ErrorCode
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_async_session
-from app.models import LoginLock, User
-from app.services.login_lock import LockState, is_locked, record_failure, record_success
+from app.database import get_async_session, User
+from app.models import LoginLock
+from app.services.login_lock import (
+    LOGIN_LOCK_ENABLED,
+    LockState,
+    is_locked,
+    record_failure,
+    record_success,
+)
 from app.users import auth_backend, get_user_manager
 
 router = APIRouter()
@@ -61,13 +67,20 @@ async def login(
 ):
     login_id = (credentials.username or "").strip()
     now = datetime.now(timezone.utc)
-    current = _state_from_row(await _load_lock(db, login_id))
-    if login_id and is_locked(current, now):
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="登入暫停，請稍後再試。")
+
+    if LOGIN_LOCK_ENABLED and login_id:
+        current = _state_from_row(await _load_lock(db, login_id))
+        if is_locked(current, now):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="登入暫停，請稍後再試。",
+            )
+    else:
+        current = LockState()
 
     user = await user_manager.authenticate(credentials)
     if user is None or not user.is_active:
-        if login_id:
+        if LOGIN_LOCK_ENABLED and login_id:
             updated = record_failure(current, now)
             await _save_state(db, login_id, updated)
             await db.commit()
@@ -78,7 +91,7 @@ async def login(
                 )
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ErrorCode.LOGIN_BAD_CREDENTIALS)
 
-    if login_id:
+    if LOGIN_LOCK_ENABLED and login_id:
         await _save_state(db, login_id, record_success())
         await db.commit()
     response = await auth_backend.login(strategy, user)

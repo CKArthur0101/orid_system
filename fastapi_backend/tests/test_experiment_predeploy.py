@@ -389,7 +389,11 @@ async def test_import_accounts_teacher_scope_and_repeat_import(test_client, admi
 
 
 @pytest.mark.asyncio(loop_scope="function")
-async def test_login_lock_is_per_account(test_client, db_session):
+async def test_login_lock_disabled_for_classroom(test_client, db_session):
+    """Classroom build keeps LOGIN_LOCK_ENABLED=False so mistypes never pause login."""
+    from app.services.login_lock import LOGIN_LOCK_ENABLED
+
+    assert LOGIN_LOCK_ENABLED is False
     user = User(
         id=uuid.uuid4(),
         email="lock-check",
@@ -401,25 +405,15 @@ async def test_login_lock_is_per_account(test_client, db_session):
     )
     db_session.add(user)
     await db_session.commit()
-    for _ in range(7):
+    for _ in range(10):
         failed = await test_client.post(
             "/auth/jwt/login",
             data={"username": "lock-check", "password": "wrong"},
         )
         assert failed.status_code == 400
-    locked = await test_client.post(
-        "/auth/jwt/login",
-        data={"username": "lock-check", "password": "wrong"},
-    )
-    assert locked.status_code == 429
-    assert locked.json()["detail"] == "登入暫停，請稍後再試。"
-    still = await test_client.post(
+    ok = await test_client.post(
         "/auth/jwt/login",
         data={"username": "lock-check", "password": "LockPass1"},
     )
-    assert still.status_code == 429
-    other = await test_client.post(
-        "/auth/jwt/login",
-        data={"username": "missing-account", "password": "LockPass1"},
-    )
-    assert other.status_code == 400
+    assert ok.status_code == 200
+    assert ok.json().get("access_token")

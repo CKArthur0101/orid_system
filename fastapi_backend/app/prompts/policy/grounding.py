@@ -808,6 +808,39 @@ _BOOK_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("哎喲奶奶", "哎唷奶奶", "阿婆", "奶奶"),
     ("用柿子蒂打陀螺", "拿柿子蒂打陀螺", "柿子蒂當陀螺", "柿子蒂陀螺"),
     ("把葉子給大家", "拿葉子給大家", "給小朋友葉子", "把剩下的葉子提供給小朋友"),
+    # 葉子段：書裡小朋友要做綠葉子項鍊、葉子娃娃；不得判成捏造
+    (
+        "項鍊",
+        "葉子項鍊",
+        "綠葉子項鍊",
+        "娃娃",
+        "葉子娃娃",
+        "項鍊和娃娃",
+        "做成項鍊",
+        "做成娃娃",
+        "葉子做成項鍊",
+        "葉子做成項鍊和娃娃",
+        "把葉子做成",
+        "玩著葉子",
+        "用葉子玩",
+        "葉子做成",
+    ),
+    # 樹枝／枯枝／玩具：書裡是樹枝給大家玩；學生寫枯枝、小樹枝、好玩的玩具都算近義
+    (
+        "樹枝",
+        "枯枝",
+        "小樹枝",
+        "枝條",
+        "樹枝給大家",
+        "把樹枝給",
+        "給樹枝",
+        "用樹枝",
+        "串麵糰",
+        "烤麵包",
+        "好玩的玩具",
+        "變成玩具",
+        "當玩具",
+    ),
 )
 
 
@@ -898,6 +931,210 @@ def student_uses_supported_event_paraphrase(
         if draft_hits and focus_hits and book_hits:
             return True
     return False
+
+
+_OVERSTRICT_NITPICK_CUES: tuple[str, ...] = (
+    "更符合故事",
+    "寫得更符合",
+    "用途需要",
+    "用途要",
+    "用途不",
+    "跟書裡不太一樣",
+    "和書裡不一樣",
+    "書裡沒有",
+    "故事裡沒有",
+    "故事裡其實沒有",
+    "對齊教材",
+    "改成書裡",
+    "書裡比較像",
+    "書裡實際",
+    "不像書裡",
+    "這個詞好像不在",
+    "不是書裡",
+    "不一致",
+    "情節不一致",
+    "教材情節",
+    "需要確認",
+    "實際發生的事",
+)
+
+_FEEDBACK_QUOTE_RE = re.compile(r"[「『]([^」』]{2,60})[」』]")
+# Concrete book-supported markers: if feedback challenges a quote containing these
+# and they appear in the book blob, treat as false grounding (not hard error).
+_BOOK_SUPPORTED_MARKERS: tuple[str, ...] = (
+    "項鍊",
+    "娃娃",
+    "葉子娃娃",
+    "綠葉子項鍊",
+    "柿子蒂",
+    "陀螺",
+    "枯葉",
+    "樹枝",
+    "枯枝",
+    "串麵糰",
+    "烤麵包",
+    "倉庫",
+    "樹樁",
+    "種子",
+    "打陀螺",
+)
+
+_INCOMPLETE_CLAUSE_TAIL_RE = re.compile(
+    r"(?:我印象最深的是|一開始|後來|然後|最後|故事裡)"
+    r"(?:[，,：:][^。．.…\n]{0,6})?"
+    r"[。．.…]*\s*$"
+)
+
+
+def _focus_looks_like_overstrict_nitpick(focus: str) -> bool:
+    t = (focus or "").strip()
+    if not t:
+        return False
+    return any(c in t for c in _OVERSTRICT_NITPICK_CUES)
+
+
+def _feedback_challenges_supported_synonym(
+    student_text: str,
+    book_pack: Optional[dict[str, Any]],
+    focus_text: str,
+) -> bool:
+    """True when feedback nitpicks a near-synonym the draft already supports via the book."""
+    draft = normalize_match_text(student_text)
+    focus = normalize_match_text(focus_text)
+    if not draft or not focus or not isinstance(book_pack, dict):
+        return False
+    if not _focus_looks_like_overstrict_nitpick(focus_text):
+        return False
+    for group in _event_paraphrase_groups_for_book(book_pack):
+        draft_hits = [term for term in group if normalize_match_text(term) in draft]
+        book_hits = [term for term in group if _book_reference_mentions(book_pack, term)]
+        if not draft_hits or not book_hits:
+            continue
+        focus_hits = [term for term in group if normalize_match_text(term) in focus]
+        if focus_hits or any(normalize_match_text(term) in focus for term in draft_hits):
+            return True
+    return False
+
+
+def _feedback_rejects_book_supported_quote(
+    student_text: str,
+    book_pack: Optional[dict[str, Any]],
+    focus_text: str,
+) -> bool:
+    """True when feedback quotes a draft span whose book markers are actually in-book.
+
+    Catches lines like「把葉子做成項鍊和娃娃」…和教材情節不一致 when 項鍊／娃娃
+    are in the story excerpts.
+    """
+    if not isinstance(book_pack, dict):
+        return False
+    focus_raw = (focus_text or "").strip()
+    if not focus_raw or not _focus_looks_like_overstrict_nitpick(focus_raw):
+        return False
+    draft = normalize_match_text(student_text)
+    blob = extract_story_reference_blob(book_pack)
+    if not draft or not blob:
+        return False
+    for quoted in _FEEDBACK_QUOTE_RE.findall(focus_raw):
+        q_norm = normalize_match_text(quoted)
+        if len(q_norm) < 4 or q_norm not in draft:
+            continue
+        if q_norm in blob:
+            return True
+        markers = [m for m in _BOOK_SUPPORTED_MARKERS if m in quoted]
+        if not markers:
+            continue
+        if all(normalize_match_text(m) in blob for m in markers):
+            return True
+    return False
+
+
+def _o_draft_has_passable_substance(student_text: str) -> bool:
+    t = (student_text or "").strip()
+    if len(t) < 24:
+        return False
+    person = any(
+        p in t
+        for p in (
+            "爺爺",
+            "奶奶",
+            "阿松",
+            "哎喲",
+            "哎唷",
+            "小朋友",
+            "孩子",
+            "媽媽",
+            "爸爸",
+            "獅子",
+            "朱太",
+            "朱家",
+        )
+    )
+    event = any(e in t for e in ("給", "吃", "藏", "砍", "分享", "玩", "做", "拿", "搬", "種", "寫", "撕"))
+    sequence = any(m in t for m in ("一開始", "後來", "然後", "最後", "隔天", "接著", "可是", "但是"))
+    return bool(person and event and (sequence or len(t) >= 40))
+
+
+def soften_overstrict_grounding_feedback(
+    student_text: str,
+    book_pack: Optional[dict[str, Any]],
+    stage: str,
+    ok: bool,
+    missing: list[str],
+    suggestions: list[str],
+) -> tuple[bool, list[str], list[str]]:
+    """Strip false near-synonym grounding nitpicks; prefer incomplete-clause or pass.
+
+    B3 post-process: when the model rejects 枯枝／自己吃／砍光光 style paraphrases,
+    clear that grounding miss and either (1) ask to finish a dangling clause or
+    (2) pass if the draft already meets the stage bar.
+    """
+    stage_u = (stage or "O").strip().upper()
+    if stage_u == "D" or not isinstance(book_pack, dict):
+        return ok, list(missing or []), list(suggestions or [])
+
+    miss = [str(m).strip() for m in (missing or []) if str(m).strip()]
+    sug = [str(s).strip() for s in (suggestions or []) if str(s).strip()]
+    if not miss and ok:
+        return True, [], sug[:1]
+
+    focus = " ".join([*miss, *sug])
+    if not focus.strip():
+        return ok, miss, sug
+
+    paraphrase_ok = student_uses_supported_event_paraphrase(
+        student_text, book_pack, focus_text=focus
+    )
+    synonym_nitpick = _feedback_challenges_supported_synonym(
+        student_text, book_pack, focus
+    )
+    quoted_in_book = _feedback_rejects_book_supported_quote(
+        student_text, book_pack, focus
+    )
+    if not paraphrase_ok and not synonym_nitpick and not quoted_in_book:
+        return ok, miss, sug
+
+    draft = (student_text or "").strip()
+    if _INCOMPLETE_CLAUSE_TAIL_RE.search(draft):
+        return (
+            False,
+            ["最後那一句好像還沒寫完。"],
+            ["印象最深的是哪一件事？把它寫完整。"],
+        )
+
+    if stage_u == "O" and _o_draft_has_passable_substance(draft):
+        return True, [], []
+    if stage_u in ("R", "I") and len(draft) >= 20:
+        return True, [], []
+
+    # Soften grounding wording but keep a single content ask if still failing.
+    if not ok:
+        return (
+            False,
+            ["再把故事裡誰做了什麼寫清楚一點。"],
+            ["故事裡，誰做了什麼？"],
+        )
+    return True, [], []
 
 
 

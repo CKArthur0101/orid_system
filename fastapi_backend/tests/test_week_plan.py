@@ -108,7 +108,7 @@ def test_demo_week_is_full_orid_practice():
     assert writable_stages(0) == ("O", "R", "I", "D")
     assert content_book_unit_for_week(0) == 1
     assert is_week_open_for_students(0) is False
-    assert is_week_open_for_students(1) is False
+    assert is_week_open_for_students(1) is True
 
 
 def test_stored_reading_with_old_week_numbering_is_remapped():

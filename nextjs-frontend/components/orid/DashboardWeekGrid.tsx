@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { WeekSelectionCard } from "@/components/orid/WeekSelectionCard";
-import { oridWeekIsAccessible } from "@/lib/orid-week-access";
+import { ORID_UNLOCKED_WEEKS, oridWeekIsAccessible } from "@/lib/orid-week-access";
 import { getWeekBookMeta } from "@/lib/orid-system-art";
 import { getBookWeekArt } from "@/lib/orid-book-art";
 import { WEEK_PLAN } from "@/lib/orid/week-flow";
@@ -58,9 +58,31 @@ function weekGridClass(count: number): string {
 export function DashboardWeekGrid() {
   const weeks = BOOK_UNITS.flatMap((unit) => weeksInBook(unit));
   const [progressMap, setProgressMap] = useState<Record<number, WeekProgress>>({});
+  const [unlockedFormalWeeks, setUnlockedFormalWeeks] = useState(ORID_UNLOCKED_WEEKS);
 
   useEffect(() => {
-    const accessible = weeks.filter((w) => oridWeekIsAccessible(w));
+    const ac = new AbortController();
+    (async () => {
+      try {
+        const r = await fetch("/api/orid/me/capabilities", {
+          credentials: "include",
+          signal: ac.signal,
+          cache: "no-store",
+        });
+        if (!r.ok) return;
+        const cap = await r.json();
+        if (typeof cap?.unlocked_formal_weeks === "number") {
+          setUnlockedFormalWeeks(cap.unlocked_formal_weeks);
+        }
+      } catch {
+        // keep global default
+      }
+    })();
+    return () => ac.abort();
+  }, []);
+
+  useEffect(() => {
+    const accessible = weeks.filter((w) => oridWeekIsAccessible(w, unlockedFormalWeeks));
     for (const w of accessible) {
       fetchWeekProgress(w).then((data) => {
         if (data) {
@@ -69,7 +91,7 @@ export function DashboardWeekGrid() {
       });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [unlockedFormalWeeks]);
 
   return (
     <div className="flex flex-col gap-6 md:gap-7">
@@ -89,7 +111,7 @@ export function DashboardWeekGrid() {
             </h3>
             <ul className={weekGridClass(bookWeeks.length)}>
               {bookWeeks.map((w) => {
-                const locked = !oridWeekIsAccessible(w);
+                const locked = !oridWeekIsAccessible(w, unlockedFormalWeeks);
                 const bookArt = getBookWeekArt(w);
                 const bookMeta = getWeekBookMeta(w);
                 const title = bookArt?.title ?? bookMeta?.title;

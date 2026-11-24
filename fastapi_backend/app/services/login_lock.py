@@ -4,6 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+# Classroom: keep false so mistyped passwords do not pause login.
+LOGIN_LOCK_ENABLED = False
+
 LOCK_AFTER = 8
 LOCK_FOR = timedelta(minutes=15)
 

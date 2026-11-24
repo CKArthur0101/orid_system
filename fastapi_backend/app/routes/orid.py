@@ -120,6 +120,7 @@ from app.prompts.policy.grounding import (
     looks_likely_factual_mismatch,
     looks_likely_ungrounded_in_book,
     normalize_match_text,
+    soften_overstrict_grounding_feedback,
 )
 from app.prompts.parsers.json_payloads import (
     extract_json_object,
@@ -150,7 +151,10 @@ from app.content.week_plan import (
     task_type_for_week,
     writable_stages,
 )
-from app.content.week_access import is_week_open_for_students
+from app.content.week_access import (
+    is_week_open_for_students,
+    unlocked_formal_weeks_for_login,
+)
 # ----------------------------
 # OpenAI settings (from env)
 # ----------------------------
@@ -792,10 +796,11 @@ _WEEK_RANGE_DETAIL = f"week must be {DEMO_WEEK} (practice) or 1..{TOTAL_WEEKS}"
 _WEEK_LOCKED_DETAIL = "此週次尚未開放"
 
 
-def _assert_student_week_allowed(week: int) -> None:
+def _assert_student_week_allowed(week: int, user: User | None = None) -> None:
     if not is_valid_week(week):
         raise HTTPException(status_code=400, detail=_WEEK_RANGE_DETAIL)
-    if not is_week_open_for_students(week):
+    login = getattr(user, "email", None) if user is not None else None
+    if not is_week_open_for_students(week, login=login):
         raise HTTPException(status_code=403, detail=_WEEK_LOCKED_DETAIL)
 
 
@@ -1674,6 +1679,13 @@ def _is_grounding_specific_message(text: str) -> bool:
         "書裡實際",
         "和書裡發生的事情不一樣",
         "還看不出書裡是誰做了什麼",
+        "更符合故事",
+        "寫得更符合",
+        "用途需要",
+        "用途要",
+        "不一致",
+        "情節不一致",
+        "教材情節",
     )
     return any(c in t for c in cues)
 
@@ -2083,6 +2095,31 @@ def _apply_orid_rubric_ok_rule(
     if level in (3, 4) and not _has_feedback_book_grounding_issue(missing):
         return True
     return bool(ok)
+
+
+def _promote_rubric_level_for_softened_pass(
+    rubric_meta: dict[str, Any] | None,
+    *,
+    stage: str,
+) -> dict[str, Any]:
+    """After B3 clears a false near-synonym miss, don't let a stale level-2 re-fail."""
+    out = dict(rubric_meta or {})
+    level = primary_orid_level_from_rubric_meta(out, stage=stage)
+    if level is not None and level >= 3:
+        return out
+    stage_u = (stage or "O").strip().upper()
+    stage_to_primary = {"O": "O1", "R": "R1", "I": "I1", "D": "D1"}
+    primary_id = stage_to_primary.get(stage_u, "O1")
+    out.setdefault("rubric_focus", primary_id)
+    rl = out.get("rubric_level_estimate")
+    if not isinstance(rl, dict):
+        rl = {}
+    else:
+        rl = dict(rl)
+    rl[primary_id] = "3 達標"
+    out["rubric_level_estimate"] = rl
+    out["softened_grounding_pass"] = True
+    return out
 
 
 
@@ -2621,7 +2658,11 @@ async def _try_dual_write_feedback(
 # ----------------------------
 @router.get("/me/capabilities", response_model=OridMeCapabilitiesRead)
 async def orid_me_capabilities(user: User = Depends(current_active_user)):
-    return OridMeCapabilitiesRead(orid_can_force_new=_user_can_force_new(user))
+    login = getattr(user, "email", None)
+    return OridMeCapabilitiesRead(
+        orid_can_force_new=_user_can_force_new(user),
+        unlocked_formal_weeks=unlocked_formal_weeks_for_login(login),
+    )
 
 
 @router.post("/readings", response_model=ReadingRead)
@@ -2699,7 +2740,7 @@ async def ensure_session(
     user: User = Depends(current_active_user),
 ):
     _reject_student_flow_for_teacher(user)
-    _assert_student_week_allowed(week)
+    _assert_student_week_allowed(week, user)
     title = DEFAULT_READING_TITLE_TEMPLATE.format(week=week)
     bu = book_unit_from_week(week)
     user_email = getattr(user, "email", None)
@@ -2810,7 +2851,7 @@ async def get_orid_progress(
     user: User = Depends(current_active_user),
 ):
     """Return persisted badges for the student's session/week."""
-    _assert_student_week_allowed(week)
+    _assert_student_week_allowed(week, user)
     r = await db.execute(select(OridSession).filter(OridSession.id == session_id))
     session = r.scalars().first()
     if not session or session.user_id != user.id:
@@ -2898,7 +2939,7 @@ async def record_prompt_usage(
     _reject_student_flow_for_teacher(user)
     """Count a guide use and award encouragement badges. No quality score."""
     week = int(data.week)
-    _assert_student_week_allowed(week)
+    _assert_student_week_allowed(week, user)
     r = await db.execute(select(OridSession).filter(OridSession.id == data.session_id))
     session = r.scalars().first()
     if not session or session.user_id != user.id:
@@ -3045,6 +3086,17 @@ async def _judge_stage_like_experimental(
         input_bucket=input_bucket,
         grounding_check=grounding_check,
     )
+    prior_missing = list(missing or [])
+    ok, missing, suggestions = soften_overstrict_grounding_feedback(
+        text,
+        book_pack,
+        stage,
+        bool(ok),
+        missing,
+        suggestions,
+    )
+    if ok and not missing and prior_missing:
+        rubric = _promote_rubric_level_for_softened_pass(rubric, stage=stage)
     rubric = _ensure_primary_rubric_level_fallback(
         stage=stage,
         student_text=text,
@@ -3169,7 +3221,7 @@ async def control_check(
         raise HTTPException(status_code=403, detail="這個檢查只給控制組使用。")
 
     week = data.week
-    _assert_student_week_allowed(week)
+    _assert_student_week_allowed(week, user)
 
     stage = (data.stage or "O").strip().upper()
     text = (data.student_text or "").strip()
@@ -3244,7 +3296,7 @@ async def writing_coach_chat(
     user: User = Depends(current_active_user),
 ):
     _reject_student_flow_for_teacher(user)
-    _assert_student_week_allowed(int(data.week))
+    _assert_student_week_allowed(int(data.week), user)
     request_started = time.perf_counter()
     timings_ms: dict[str, int] = {}
 
@@ -3406,6 +3458,20 @@ async def writing_coach_chat(
             input_bucket=input_bucket,
             grounding_check=grounding_check,
         )
+        if genai_path and not feedback_unavailable:
+            prior_missing = list(fb_missing or [])
+            fb_ok, fb_missing, fb_sug = soften_overstrict_grounding_feedback(
+                body,
+                book_pack,
+                stage_ctx,
+                bool(fb_ok),
+                fb_missing,
+                fb_sug,
+            )
+            if fb_ok and not fb_missing and prior_missing:
+                fb_rubric = _promote_rubric_level_for_softened_pass(
+                    fb_rubric, stage=stage_ctx
+                )
         if grounding_check is not None:
             coach_meta["material_grounded"] = grounding_check.grounded
             coach_meta["material_grounding_status"] = grounding_check.status
@@ -4007,7 +4073,7 @@ async def writing_assist(
     user: User = Depends(current_active_user),
 ):
     _reject_student_flow_for_teacher(user)
-    _assert_student_week_allowed(int(data.week))
+    _assert_student_week_allowed(int(data.week), user)
     r = await db.execute(select(OridSession).filter(OridSession.id == data.session_id))
     session = r.scalars().first()
     if not session or session.user_id != user.id:
@@ -4045,7 +4111,7 @@ async def writing_feedback(
     user: User = Depends(current_active_user),
 ):
     _reject_student_flow_for_teacher(user)
-    _assert_student_week_allowed(int(data.week))
+    _assert_student_week_allowed(int(data.week), user)
     r = await db.execute(select(OridSession).filter(OridSession.id == data.session_id))
     session = r.scalars().first()
     if not session or session.user_id != user.id:
@@ -4105,6 +4171,20 @@ async def writing_feedback(
         input_bucket=wf_input_bucket,
         grounding_check=grounding_check,
     )
+    if genai_path:
+        prior_missing = list(missing or [])
+        ok, missing, suggestions = soften_overstrict_grounding_feedback(
+            text,
+            book_pack,
+            data.stage,
+            bool(ok),
+            missing,
+            suggestions,
+        )
+        if ok and not missing and prior_missing:
+            rubric_snap = _promote_rubric_level_for_softened_pass(
+                rubric_snap, stage=data.stage
+            )
     if grounding_check is not None:
         rubric_snap["material_grounded"] = grounding_check.grounded
         rubric_snap["material_grounding_status"] = grounding_check.status
@@ -4245,7 +4325,7 @@ async def create_writing(
     if session.reading_id != data.reading_id:
         raise HTTPException(status_code=400, detail="reading_id does not match session.reading_id")
 
-    _assert_student_week_allowed(int(data.week))
+    _assert_student_week_allowed(int(data.week), user)
 
     if not data.content.strip():
         raise HTTPException(status_code=400, detail="content is empty")

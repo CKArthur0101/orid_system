@@ -128,7 +128,7 @@ const TEACHER_CARD =
 const TEACHER_SELECT =
   "rounded-xl border-amber-200 bg-[#fffcf7] text-amber-950 focus:ring-amber-400/30";
 const STAGE_LABELS: Record<string, string> = {
-  NOT_STARTED: "未開始",
+  NOT_STARTED: "尚未開始寫作",
   O: "客觀 (O)",
   R: "感受 (R)",
   I: "意義 (I)",
@@ -684,10 +684,10 @@ export default function TeacherDashboardPage() {
                               </td>
                               <td className="px-4 py-2.5">
                                 <span
-                                  className="inline-block rounded-full px-2 py-0.5 text-base font-semibold text-white"
+                                  className="inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-base font-semibold text-white"
                                   style={{ backgroundColor: STAGE_COLORS[row.current_stage] ?? "#c4b5a0" }}
                                 >
-                                  {row.current_stage}
+                                  {STAGE_LABELS[row.current_stage] ?? row.current_stage}
                                 </span>
                               </td>
                               <td className="px-4 py-2.5">
