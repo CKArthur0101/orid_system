@@ -471,6 +471,8 @@ class TeacherClassRead(BaseModel):
     name: str
     year: int
     external_code: str | None = None
+    # experimental / control；教師儀表板據此隱藏控制組不適用的回饋 ok 欄
+    study_condition: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -505,10 +507,11 @@ class TeacherClassOverview(BaseModel):
     week: int
     total_students: int
     active_students: int
-    completion_rate: float            # has-text definition (unchanged)
-    feedback_ok_rate: float = 0.0    # fraction of students with all 4 stages ok
-    # keys NOT_STARTED,O,R,I,D — O～D 為「至少有寫該段」的人數（可與總人數重疊加總）；
-    # NOT_STARTED 為四段皆無寫作者人數。
+    completion_rate: float            # fraction meeting this week's expected units
+    feedback_ok_rate: float = 0.0    # fraction with ok on all expected units this week
+    expected_units: int = 4          # 2 (week 1/2), 4 (full ORID), or 1 (synthesis)
+    task_kind: str = "orid_stage"    # orid_stage | synthesis
+    # ORID weeks: NOT_STARTED + writable stages; synthesis: NOT_STARTED + SYNTHESIS
     stage_distribution: dict[str, int]
     students: list[TeacherStudentRow]
 
@@ -524,6 +527,8 @@ class TeacherStudentSummary(BaseModel):
         description="對話輪數：該週 session 內 min(學生訊息則數, AI 訊息則數)。",
     )
     writing_completed_stages: int
+    expected_units: int = 4
+    task_kind: str = "orid_stage"
     stages_with_draft: list[str] = []
     stage_texts: dict[str, str] = Field(default_factory=dict)
     last_activity_at: datetime | None = None

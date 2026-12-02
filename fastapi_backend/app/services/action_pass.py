@@ -1,8 +1,8 @@
 """Shared level-3 action gate for both conditions.
 
-The three checks come from the existing D1 level-3 line: a situation or
-person, one doable step, and the book's already-written action scope.
-They do not require a particular sentence pattern.
+The checks come from the D1 level-3 line: a situation or person, and one
+doable step. Story-theme alignment is soft guidance only and does not block
+a pass. They do not require a particular sentence pattern.
 """
 from __future__ import annotations
 
@@ -89,11 +89,11 @@ _CONTROL_GAP = {
     "no_action": "還沒寫出你要做的那一步。",
     "vague": "這比較像心願。請寫出你要做的那一步。",
     "situation": "再寫出這個動作是在什麼時候，或是對誰做。",
-    "theme": "這個行動還沒連到這本書提醒的事情。",
 }
 
 
 def action_scope_markers(book_pack: dict[str, Any] | None) -> tuple[str, ...]:
+    """Book theme markers kept for soft prompt context only (not a pass gate)."""
     raw = (book_pack or {}).get("d_action_markers") or []
     return tuple(str(item).strip() for item in raw if str(item).strip())
 
@@ -108,8 +108,10 @@ def _self_clause(text: str) -> str:
 def action_level3_gap(text: str, book_pack: dict[str, Any] | None = None) -> str | None:
     """Return the first missing level-3 piece, or None when the action passes.
 
-    Codes: no_action, vague, situation, theme.
+    Codes: no_action, vague, situation.
+    book_pack is accepted for call-site compatibility; theme markers are not gated.
     """
+    del book_pack
     raw = (text or "").strip()
     if not raw:
         return "no_action"
@@ -128,9 +130,6 @@ def action_level3_gap(text: str, book_pack: dict[str, Any] | None = None) -> str
         return "vague"
     if not any(word in raw for word in _SITUATION):
         return "situation"
-    markers = action_scope_markers(book_pack)
-    if markers and not any(word in raw for word in markers):
-        return "theme"
     return None
 
 
@@ -147,7 +146,7 @@ def cap_synthesis_action_level(
     text: str,
     book_pack: dict[str, Any] | None = None,
 ) -> dict[str, int]:
-    """Keep a model score from treating a vague or off-scope action as level 3."""
+    """Keep a model score from treating a vague action as level 3."""
     out = dict(levels or {})
     if action_level3_gap(text, book_pack) is None:
         return out
@@ -196,12 +195,6 @@ def experimental_action_override(
     if gap == "situation":
         miss = f"你寫的「{quote}」還沒有寫出在什麼時候做，或是對誰做。"
         question = "這件事你會在什麼時候做，或是對誰做？"
-    elif gap == "theme":
-        title = str((book_pack or {}).get("book_title") or "這本書").strip()
-        theme = str((book_pack or {}).get("d_action_student_theme") or "").strip() or "這本書提醒的事情"
-        miss = f"你寫的「{quote}」還沒有連到《{title}》提醒的「{theme}」。"
-        question = str((book_pack or {}).get("d_action_question") or "").strip()
-        question = question or f"你想做的那一件事，和「{theme}」有什麼關係？"
     else:
         miss = f"你寫的「{quote}」還沒有寫出要做的那一步。"
         question = "你會先做哪一個動作？"

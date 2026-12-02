@@ -133,7 +133,7 @@ def test_concrete_family_action_passes_without_a_fixed_sentence():
     assert "？" not in result.reply
 
 
-def test_off_book_action_does_not_pass():
+def test_concrete_off_book_action_can_pass_without_theme_markers():
     result = check_control_stage(
         stage="D",
         text="每天放學後，我會把故事寫下來。",
@@ -141,9 +141,13 @@ def test_off_book_action_does_not_pass():
         stages_already_passed=set(),
         book_pack={"d_action_markers": ["家人", "家事", "碗"]},
     )
-    assert result.ok is False
-    assert result.checks[-1].label == "我有連到這本書的事情"
-    assert result.checks[-1].passed is False
+    assert result.ok is True
+    assert result.reply == "這段可以了。"
+    assert [item.label for item in result.checks] == [
+        "我有寫我要做的那一步",
+        "我有寫在什麼時候或對誰做",
+    ]
+    assert all(item.passed for item in result.checks)
     assert "？" not in result.reply
 
 
@@ -182,8 +186,29 @@ def test_experimental_false_pass_is_held_to_the_same_action_bar():
     )
     assert ok is False
     assert meta["rubric_level_estimate"]["D1"] == "2 接近"
+    assert meta.get("action_level3_guard") == "vague"
     assert missing and "？" not in missing[0]
     assert suggestions and suggestions[0].endswith("？")
+
+
+def test_experimental_concrete_off_theme_action_is_not_theme_blocked():
+    ok, missing, suggestions, meta = experimental_action_override(
+        stage="D",
+        student_text="下次跟妹妹吵架時，我會先告訴他為什麼那樣不好。",
+        book_pack={
+            "book_title": "阿松爺爺的柿子樹",
+            "d_action_student_theme": "把東西和別人一起分享",
+            "d_action_markers": ["分享", "分給", "一起", "借"],
+        },
+        ok=True,
+        missing=[],
+        suggestions=[],
+        rubric_meta={"rubric_level_estimate": {"D1": "3 達標"}},
+        keep_model_sentences=True,
+    )
+    assert ok is True
+    assert missing == suggestions == []
+    assert "action_level3_guard" not in meta
 
 
 def test_synthesis_shows_one_gap_and_scores_each_part():

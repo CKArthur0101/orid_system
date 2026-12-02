@@ -223,7 +223,10 @@ def build_genai_feedback_prompts(
     material = (
         f"角色：{characters_block}\n故事事件：\n{key_events_str}\n故事摘錄：\n{excerpts_block}"
         if stage != "D"
-        else f"故事主題：{themes_block}\nD 段行動主題範圍：{d_action_scope}"
+        else (
+            f"故事主題（僅供軟引導，不得因未連主題而判未達標）：{themes_block}\n"
+            f"D 段可參考的生活行動方向（非通過必要條件）：{d_action_scope}"
+        )
     )
     filled = {
         "階段": stage,

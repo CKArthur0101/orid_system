@@ -2,7 +2,8 @@
 
 The pass bar follows the same writing rubric as the experimental group
 (level 3: a real event, a feeling with a reason, an insight with a reason,
-a concrete next action). The student sees checklist ticks for those rules.
+a concrete next action with situation/person). Story-theme link is not a
+hard pass gate for D. The student sees checklist ticks for those rules.
 A pass says the paragraph is done. It does not quote the draft and does
 not ask a follow-up question.
 """
@@ -133,7 +134,6 @@ _I_LEARNED = "我有寫我明白或學到什麼"
 _I_REASON = "我有寫一個理由"
 _D_STEP = "我有寫我要做的那一步"
 _D_WHEN = "我有寫在什麼時候或對誰做"
-_D_BOOK = "我有連到這本書的事情"
 _S_STORY = "我有寫故事裡發生的事"
 _S_LINK = "我有把句子接成一篇"
 _S_REFLECT = "我有寫感受或體會和理由"
@@ -150,7 +150,7 @@ SILENT_SYNTHESIS_LABEL = {
     "content_integration": "我有把故事、感受、體會和行動寫進這篇",
     "coherence": "我有把前後句接起來",
     "reflection_depth": "我有用故事說明自己的感受或學習原因",
-    "action_application": "我有寫出自己做得到、而且呼應故事的行動",
+    "action_application": "我有寫出自己做得到的下一步",
 }
 _I_POINT = ("我覺得", "提醒", "學到", "明白", "道理", "價值", "重要", "意義", "應該")
 
@@ -218,7 +218,6 @@ def _stage_checks(stage: str, text: str, book_pack: dict[str, Any] | None) -> tu
     return _items(
         (_D_STEP, gap not in {"no_action", "vague"}),
         (_D_WHEN, gap not in {"no_action", "vague", "situation"}),
-        (_D_BOOK, gap is None),
     )
 
 

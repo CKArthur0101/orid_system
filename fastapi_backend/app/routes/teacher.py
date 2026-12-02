@@ -50,8 +50,10 @@ from app.content.week_plan import (
     TOTAL_WEEKS,
     book_unit_for_week,
     first_week_of_book_unit,
+    is_synthesis_week,
     task_type_for_week,
     weeks_in_book_unit,
+    writable_stages,
 )
 
 router = APIRouter(tags=["teacher"])
@@ -146,10 +148,12 @@ async def _week_activity_start(
     )
     curr_sub = curr_sub_res.scalars().first()
     if curr_sub and curr_sub.created_at:
+        # Chat created_at is naive UTC; submission timestamps are aware — normalize first.
+        cutoff = _dt_for_message_filter(curr_sub.created_at)
         last_before_res = await db.execute(
             select(func.max(OridChatMessage.created_at)).where(
                 OridChatMessage.session_id == session.id,
-                OridChatMessage.created_at < curr_sub.created_at,
+                OridChatMessage.created_at < cutoff,
             )
         )
         last_before = last_before_res.scalar()
@@ -263,18 +267,60 @@ def _require_research_observer(user: User) -> None:
         raise HTTPException(status_code=403, detail="Research analysis requires observer access")
 
 
-def _count_completed_stages(content: str | None) -> int:
+def _parse_writing_obj(content: str | None) -> dict | None:
     if not content:
-        return 0
+        return None
     try:
         obj = json.loads(content)
     except Exception:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _has_synthesis_draft(content: str | None) -> bool:
+    obj = _parse_writing_obj(content)
+    if not obj:
+        return False
+    return bool(str(obj.get("synthesis_draft") or "").strip())
+
+
+def _synthesis_feedback_passed(content: str | None) -> bool:
+    """True when saved synthesis rubric levels all reach 達標 threshold (>=3)."""
+    obj = _parse_writing_obj(content)
+    if not obj:
+        return False
+    levels = obj.get("synthesis_rubric_levels")
+    if not isinstance(levels, dict) or not levels:
+        return False
+    try:
+        return all(int(v) >= 3 for v in levels.values())
+    except (TypeError, ValueError):
+        return False
+
+
+def _expected_progress_units(week: int) -> int:
+    """Denominator for teacher completion bars / rates this week."""
+    if is_synthesis_week(week):
+        return 1
+    allowed = writable_stages(week)
+    return max(1, len(allowed)) if allowed else 4
+
+
+def _count_completed_stages(content: str | None, week: int | None = None) -> int:
+    """Count units completed for the selected week (ORID writable stages or synthesis draft)."""
+    if week is not None and is_synthesis_week(week):
+        return 1 if _has_synthesis_draft(content) else 0
+    obj = _parse_writing_obj(content)
+    if not obj:
         return 0
-    stages = obj.get("stages") if isinstance(obj, dict) else None
+    stages = obj.get("stages")
     if not isinstance(stages, dict):
         return 0
+    allowed = writable_stages(week) if week is not None else ("O", "R", "I", "D")
+    if not allowed:
+        allowed = ("O", "R", "I", "D")
     done = 0
-    for stage in ["O", "R", "I", "D"]:
+    for stage in allowed:
         stage_obj = stages.get(stage, {})
         d1 = str(stage_obj.get("d1", "")).strip() if isinstance(stage_obj, dict) else ""
         if d1:
@@ -282,19 +328,21 @@ def _count_completed_stages(content: str | None) -> int:
     return done
 
 
-def _stages_with_draft(content: str | None) -> list[str]:
-    """Return list of stage keys ("O","R","I","D") that have any draft text."""
-    if not content:
+def _stages_with_draft(content: str | None, week: int | None = None) -> list[str]:
+    """Stage keys with draft text; for synthesis week returns ['SYNTHESIS'] when draft exists."""
+    if week is not None and is_synthesis_week(week):
+        return ["SYNTHESIS"] if _has_synthesis_draft(content) else []
+    obj = _parse_writing_obj(content)
+    if not obj:
         return []
-    try:
-        obj = json.loads(content)
-    except Exception:
-        return []
-    stages = obj.get("stages") if isinstance(obj, dict) else None
+    stages = obj.get("stages")
     if not isinstance(stages, dict):
         return []
+    allowed = writable_stages(week) if week is not None else ("O", "R", "I", "D")
+    if not allowed:
+        allowed = ("O", "R", "I", "D")
     result = []
-    for stage in ["O", "R", "I", "D"]:
+    for stage in allowed:
         stage_obj = stages.get(stage, {})
         d1 = str(stage_obj.get("d1", "")).strip() if isinstance(stage_obj, dict) else ""
         if d1:
@@ -362,26 +410,21 @@ _STAGE_BY_ORDER = {0: "NOT_STARTED", 1: "O", 2: "R", 3: "I", 4: "D"}
 
 def _teacher_display_stage(
     *,
-    interaction_count: int,
-    coach_stage: str,
-    writing_completed_stages: int,
+    stages_with_draft: list[str] | None = None,
+    week: int | None = None,
 ) -> str:
+    """教師「目前階段」：有字的最遠 ORID 段；整合週有 synthesis_draft → SYNTHESIS。
+
+    與是否有聊天、教練游標無關；實驗組／對照組同一規則。
     """
-    教師列出「目前階段」欄用：session.current_stage 為教練游標可能落後，
-    與草稿完成格數合併取較進的 ORID 階段，避免四格皆寫完仍顯示 O。
-    （班級圖表的 stage_distribution 另依各段動筆人數計，與此不同。）
-    """
-    if interaction_count <= 0:
-        return "NOT_STARTED"
-    cs = ((coach_stage or "NOT_STARTED").strip().upper()) or "NOT_STARTED"
-    if cs not in _STAGE_ORDER:
-        cs = "NOT_STARTED"
-    if cs == "NOT_STARTED":
-        cs = "O"
-    coach_i = _STAGE_ORDER[cs]
-    draft_i = max(0, min(int(writing_completed_stages), 4))
-    eff_i = max(coach_i, draft_i)
-    return _STAGE_BY_ORDER.get(eff_i, "NOT_STARTED")
+    if week is not None and is_synthesis_week(week):
+        return "SYNTHESIS" if "SYNTHESIS" in (stages_with_draft or []) else "NOT_STARTED"
+    furthest = 0
+    for key in stages_with_draft or []:
+        stage = (key or "").strip().upper()
+        if stage in _STAGE_ORDER and stage != "NOT_STARTED":
+            furthest = max(furthest, _STAGE_ORDER[stage])
+    return _STAGE_BY_ORDER.get(furthest, "NOT_STARTED")
 
 
 @router.get("/me/classes", response_model=list[TeacherClassRead])
@@ -503,6 +546,7 @@ async def teacher_class_overview(
     # ── 4. Writing completion + draft presence per stage (per student) ────────
     writing_stages: dict[UUID, int] = {}
     draft_stages_by_student: dict[UUID, list[str]] = {}
+    writing_content_by_student: dict[UUID, str | None] = {}
     if session_ids:
         w_res = await db.execute(
             select(OridWeekSubmission).where(
@@ -513,15 +557,19 @@ async def teacher_class_overview(
         )
         for row in w_res.scalars().all():
             uid = row.user_id
-            writing_stages[uid] = _count_completed_stages(row.content)
-            draft_stages_by_student[uid] = _stages_with_draft(row.content)
+            writing_content_by_student[uid] = row.content
+            writing_stages[uid] = _count_completed_stages(row.content, week)
+            draft_stages_by_student[uid] = _stages_with_draft(row.content, week)
 
     # ── 5. Feedback analytics per student (from orid_feedback_events) ────────
     # click_count = total events; ok_count = events where ok=true;
-    # ok_stages = distinct stages with ≥1 ok event
+    # ok_stages = distinct writable-week stages with ≥1 ok (synthesis: rubric / ALL)
     feedback_clicks: dict[UUID, int] = {}
     feedback_ok_counts: dict[UUID, int] = {}
     feedback_ok_stages: dict[UUID, int] = {}
+    ok_stage_sets: dict[UUID, set[str]] = {}
+    expected_units = _expected_progress_units(week)
+    week_writable = set(writable_stages(week)) if not is_synthesis_week(week) else set()
     if session_ids:
         feedback_windows = []
         for sid in session_ids:
@@ -538,22 +586,33 @@ async def teacher_class_overview(
             fb_res = await db.execute(
                 select(
                     OridFeedbackEvent.user_id,
-                    func.count(OridFeedbackEvent.id).label("clicks"),
-                    func.sum(cast(OridFeedbackEvent.ok, Integer)).label("ok_cnt"),
-                    func.count(
-                        func.distinct(
-                            case((OridFeedbackEvent.ok == True, OridFeedbackEvent.stage), else_=None)  # noqa: E712
-                        )
-                    ).label("ok_stage_cnt"),
-                )
-                .where(or_(*feedback_windows))
-                .group_by(OridFeedbackEvent.user_id)
+                    OridFeedbackEvent.stage,
+                    OridFeedbackEvent.ok,
+                ).where(or_(*feedback_windows))
             )
             for fb_row in fb_res.mappings().all():
                 uid = fb_row["user_id"]
-                feedback_clicks[uid] = int(fb_row["clicks"] or 0)
-                feedback_ok_counts[uid] = int(fb_row["ok_cnt"] or 0)
-                feedback_ok_stages[uid] = int(fb_row["ok_stage_cnt"] or 0)
+                feedback_clicks[uid] = feedback_clicks.get(uid, 0) + 1
+                if fb_row["ok"]:
+                    feedback_ok_counts[uid] = feedback_ok_counts.get(uid, 0) + 1
+                    st = str(fb_row["stage"] or "").strip().upper()
+                    if st:
+                        ok_stage_sets.setdefault(uid, set()).add(st)
+
+    for uid, stages_ok in ok_stage_sets.items():
+        if is_synthesis_week(week):
+            feedback_ok_stages[uid] = (
+                1
+                if (_synthesis_feedback_passed(writing_content_by_student.get(uid)) or bool(stages_ok & {"ALL", "A"}))
+                else 0
+            )
+        else:
+            feedback_ok_stages[uid] = len(stages_ok & week_writable)
+
+    if is_synthesis_week(week):
+        for uid, content in writing_content_by_student.items():
+            if uid not in feedback_ok_stages and _synthesis_feedback_passed(content):
+                feedback_ok_stages[uid] = 1
 
     safety_counts: dict[UUID, int] = {}
     high_risk_safety_counts: dict[UUID, int] = {}
@@ -575,33 +634,45 @@ async def teacher_class_overview(
             safety_counts[uid] = int(safety_row["event_count"] or 0)
             high_risk_safety_counts[uid] = int(safety_row["high_risk_count"] or 0)
 
-    # ── 6. 各段「曾動筆」人數（可重疊；寫齊四段者同時計入 O～D）──────────────
-    stage_distribution = {"NOT_STARTED": 0, "O": 0, "R": 0, "I": 0, "D": 0}
-    for student in students:
-        keys_list = draft_stages_by_student.get(student.id, [])
-        if not keys_list:
-            stage_distribution["NOT_STARTED"] += 1
-        else:
-            for st in ("O", "R", "I", "D"):
-                if st in keys_list:
-                    stage_distribution[st] += 1
+    # ── 6. 本週任務「曾動筆」人數（ORID：可寫段；整合：有整合稿）──────────────
+    if is_synthesis_week(week):
+        stage_distribution = {"NOT_STARTED": 0, "SYNTHESIS": 0}
+        for student in students:
+            keys_list = draft_stages_by_student.get(student.id, [])
+            if "SYNTHESIS" in keys_list:
+                stage_distribution["SYNTHESIS"] += 1
+            else:
+                stage_distribution["NOT_STARTED"] += 1
+    else:
+        dist_keys = list(writable_stages(week) or ("O", "R", "I", "D"))
+        stage_distribution = {"NOT_STARTED": 0, **{k: 0 for k in dist_keys}}
+        for student in students:
+            keys_list = draft_stages_by_student.get(student.id, [])
+            if not keys_list:
+                stage_distribution["NOT_STARTED"] += 1
+            else:
+                for st in dist_keys:
+                    if st in keys_list:
+                        stage_distribution[st] += 1
 
     # ── 7. Assemble rows ───────────────────────────────────────────────────────
-    valid_row_stages = {"NOT_STARTED", "O", "R", "I", "D"}
+    valid_row_stages = {"NOT_STARTED", "O", "R", "I", "D", "SYNTHESIS"}
     rows: list[TeacherStudentRow] = []
 
     for student in students:
         sess = session_by_student.get(student.id)
         sid = sess["id"] if sess else None
         interaction_count = msg_counts.get(sid, 0) if sid else 0
-        coach_stage = (sess["current_stage"] if sess else "NOT_STARTED") or "NOT_STARTED"
         w_done = writing_stages.get(student.id, 0)
         stage = _teacher_display_stage(
-            interaction_count=interaction_count,
-            coach_stage=coach_stage,
-            writing_completed_stages=w_done,
+            stages_with_draft=draft_stages_by_student.get(student.id, []),
+            week=week,
         )
         stage = stage if stage in valid_row_stages else "NOT_STARTED"
+        ok_stages_n = feedback_ok_stages.get(student.id, 0)
+        if is_synthesis_week(week) and ok_stages_n == 0:
+            if _synthesis_feedback_passed(writing_content_by_student.get(student.id)):
+                ok_stages_n = 1
 
         rows.append(
             TeacherStudentRow(
@@ -616,7 +687,7 @@ async def teacher_class_overview(
                 last_activity_at=last_activity.get(sid) if sid else None,
                 feedback_click_count=feedback_clicks.get(student.id, 0),
                 feedback_ok_count=feedback_ok_counts.get(student.id, 0),
-                feedback_ok_stages=feedback_ok_stages.get(student.id, 0),
+                feedback_ok_stages=ok_stages_n,
                 safety_event_count=safety_counts.get(student.id, 0),
                 high_risk_safety_event_count=high_risk_safety_counts.get(student.id, 0),
             )
@@ -624,9 +695,9 @@ async def teacher_class_overview(
 
     total_students = len(rows)
     active_students = sum(1 for r in rows if r.interaction_count > 0)
-    completed_students = sum(1 for r in rows if r.writing_completed_stages >= 4)
+    completed_students = sum(1 for r in rows if r.writing_completed_stages >= expected_units)
     completion_rate = (completed_students / total_students) if total_students else 0.0
-    fb_ok_students = sum(1 for r in rows if r.feedback_ok_stages >= 4)
+    fb_ok_students = sum(1 for r in rows if r.feedback_ok_stages >= expected_units)
     feedback_ok_rate = (fb_ok_students / total_students) if total_students else 0.0
 
     return TeacherClassOverview(
@@ -637,6 +708,8 @@ async def teacher_class_overview(
         active_students=active_students,
         completion_rate=round(completion_rate, 4),
         feedback_ok_rate=round(feedback_ok_rate, 4),
+        expected_units=expected_units,
+        task_kind=task_type_for_week(week),
         stage_distribution=stage_distribution,
         students=rows,
     )
@@ -670,7 +743,6 @@ async def teacher_student_summary(
 
     session = await _latest_orid_session_for_student_week(db, student_id, week)
 
-    stage = (session.current_stage if session else "NOT_STARTED") or "NOT_STARTED"
     interaction_count = 0
     writing_completed_stages = 0
     stages_with_draft_list: list[str] = []
@@ -682,6 +754,7 @@ async def teacher_student_summary(
     high_risk_safety_event_count = 0
     prompt_view_count = 0
     submitted_fields = _extract_submission_research_fields(None)
+    writing_content: str | None = None
 
     if session:
         interaction_count, last_activity_at = await _session_message_stats(db, session, week)
@@ -703,30 +776,39 @@ async def teacher_student_summary(
         )
         writing = writing_res.scalars().first()
         writing_content = writing.content if writing else None
-        writing_completed_stages = _count_completed_stages(writing_content)
-        stages_with_draft_list = _stages_with_draft(writing_content)
+        writing_completed_stages = _count_completed_stages(writing_content, week)
+        stages_with_draft_list = _stages_with_draft(writing_content, week)
         submitted_fields = _extract_submission_research_fields(writing_content)
 
-        # Feedback analytics from analytics tables
+        # Feedback analytics from analytics tables (scoped to this week's writable units)
         if feedback_lower is not None:
             fb_res = await db.execute(
                 select(
-                    func.count(OridFeedbackEvent.id).label("clicks"),
-                    func.sum(cast(OridFeedbackEvent.ok, Integer)).label("ok_cnt"),
-                    func.count(
-                        func.distinct(
-                            case((OridFeedbackEvent.ok == True, OridFeedbackEvent.stage), else_=None)  # noqa: E712
-                        )
-                    ).label("ok_stage_cnt"),
+                    OridFeedbackEvent.stage,
+                    OridFeedbackEvent.ok,
                 ).where(
                     OridFeedbackEvent.session_id == session.id,
                     *_feedback_time_filters(lower=feedback_lower, upper=feedback_upper),
                 )
             )
-            fb_row = fb_res.mappings().first()
-            feedback_click_count = int((fb_row["clicks"] if fb_row else None) or 0)
-            feedback_ok_count = int((fb_row["ok_cnt"] if fb_row else None) or 0)
-            feedback_ok_stages = int((fb_row["ok_stage_cnt"] if fb_row else None) or 0)
+            ok_stages: set[str] = set()
+            for fb_row in fb_res.mappings().all():
+                feedback_click_count += 1
+                if fb_row["ok"]:
+                    feedback_ok_count += 1
+                    st = str(fb_row["stage"] or "").strip().upper()
+                    if st:
+                        ok_stages.add(st)
+            if is_synthesis_week(week):
+                feedback_ok_stages = (
+                    1
+                    if (_synthesis_feedback_passed(writing_content) or bool(ok_stages & {"ALL", "A"}))
+                    else 0
+                )
+            else:
+                feedback_ok_stages = len(ok_stages & set(writable_stages(week) or ()))
+        elif is_synthesis_week(week) and _synthesis_feedback_passed(writing_content):
+            feedback_ok_stages = 1
 
         safety_res = await db.execute(
             select(
@@ -743,14 +825,20 @@ async def teacher_student_summary(
             (safety_row["high_risk_count"] if safety_row else None) or 0
         )
 
-        if interaction_count <= 0:
-            stage = "NOT_STARTED"
-        else:
-            stage = _teacher_display_stage(
-                interaction_count=interaction_count,
-                coach_stage=stage,
-                writing_completed_stages=writing_completed_stages,
-            )
+    stage = _teacher_display_stage(stages_with_draft=stages_with_draft_list, week=week)
+    if stage not in {"NOT_STARTED", "O", "R", "I", "D", "SYNTHESIS"}:
+        stage = "NOT_STARTED"
+
+    stage_texts = {
+        "O": submitted_fields.get("O_text", ""),
+        "R": submitted_fields.get("R_text", ""),
+        "I": submitted_fields.get("I_text", ""),
+        "D": submitted_fields.get("D_text", ""),
+    }
+    if is_synthesis_week(week):
+        syn_obj = _parse_writing_obj(writing_content)
+        if syn_obj:
+            stage_texts["SYNTHESIS"] = str(syn_obj.get("synthesis_draft") or "")
 
     return TeacherStudentSummary(
         class_id=class_id,
@@ -761,13 +849,10 @@ async def teacher_student_summary(
         current_stage=stage,
         interaction_count=interaction_count,
         writing_completed_stages=writing_completed_stages,
+        expected_units=_expected_progress_units(week),
+        task_kind=task_type_for_week(week),
         stages_with_draft=stages_with_draft_list,
-        stage_texts={
-            "O": submitted_fields.get("O_text", ""),
-            "R": submitted_fields.get("R_text", ""),
-            "I": submitted_fields.get("I_text", ""),
-            "D": submitted_fields.get("D_text", ""),
-        },
+        stage_texts=stage_texts,
         last_activity_at=last_activity_at,
         feedback_click_count=feedback_click_count,
         feedback_ok_count=feedback_ok_count,
@@ -777,6 +862,7 @@ async def teacher_student_summary(
         condition=_research_condition_for_student(student),
         prompt_view_count=prompt_view_count,
     )
+
 
 
 @router.get(

@@ -429,7 +429,7 @@ def test_d_action_verb_in_situation_does_not_make_vague_plan_pass():
 
 
 
-def test_genai_d_off_theme_keeps_the_model_sentences():
+def test_genai_d_off_theme_no_longer_blocks_pass():
     draft = "每天放學後，我會練習投籃二十分鐘。"
     model_missing = ["你寫的是放學後去投籃，這次的故事比較在說家裡的事。"]
     model_suggestions = ["如果是在家裡，你會先幫誰做一件什麼小事？"]
@@ -449,15 +449,15 @@ def test_genai_d_off_theme_keeps_the_model_sentences():
         keep_model_sentences=True,
     )
 
-    assert ok is False
+    assert ok is True
     assert missing == model_missing
     assert suggestions == model_suggestions
     assert example == "以後遇到＿＿時，我會＿＿。"
-    assert meta["rubric_level_estimate"]["D1"] == "2 接近"
-    assert meta["d_theme_alignment_guard"] is True
+    assert meta["rubric_level_estimate"]["D1"] == "3 達標"
+    assert "d_theme_alignment_guard" not in meta
 
 
-def test_d_week3_concrete_but_off_theme_action_is_not_passed():
+def test_d_concrete_but_off_theme_action_can_pass_theme_guard():
     draft = "每天放學後，我會練習投籃二十分鐘。"
     ok, missing, suggestions, example, meta = orid._enforce_d_theme_alignment(
         stage="D",
@@ -480,18 +480,15 @@ def test_d_week3_concrete_but_off_theme_action_is_not_passed():
         },
     )
 
-    assert ok is False
-    assert meta["rubric_level_estimate"]["D1"] == "2 接近"
-    assert meta["d_theme_alignment_guard"] is True
-    assert "練習投籃" in missing[0]
-    assert "朱家故事" in suggestions[0]
-    assert "為家人主動做哪一件事" in suggestions[0]
-    assert "一起分擔家事、體諒家人" in missing[0]
+    assert ok is True
+    assert missing == suggestions == []
     assert example is None
+    assert meta["rubric_level_estimate"]["D1"] == "3 達標"
+    assert "d_theme_alignment_guard" not in meta
 
 
 @pytest.mark.parametrize("week", [1, 4, 6])
-def test_unified_d_theme_guard_enforces_story_alignment_for_every_book(week):
+def test_unified_d_theme_guard_is_inactive_for_every_book(week):
     ok, missing, suggestions, _example, meta = orid._enforce_d_theme_alignment(
         stage="D",
         student_text="每天放學後，我會練習投籃二十分鐘。",
@@ -507,9 +504,9 @@ def test_unified_d_theme_guard_enforces_story_alignment_for_every_book(week):
         },
     )
 
-    assert ok is False
-    assert missing and suggestions
-    assert meta.get("d_theme_alignment_guard") is True
+    assert ok is True
+    assert missing == suggestions == []
+    assert "d_theme_alignment_guard" not in meta
 
 
 def test_d_week3_theme_aligned_action_keeps_semantic_pass():
@@ -533,7 +530,7 @@ def test_d_week3_theme_aligned_action_keeps_semantic_pass():
     assert meta["rubric_level_estimate"]["D1"] == "3 達標"
 
 
-def test_d_week3_missing_structured_theme_assessment_fails_closed_for_genai():
+def test_d_missing_structured_theme_assessment_no_longer_fails_closed():
     ok, missing, suggestions, _example, meta = orid._enforce_d_theme_alignment(
         stage="D",
         student_text="每天放學後，我會練習投籃二十分鐘。",
@@ -546,13 +543,13 @@ def test_d_week3_missing_structured_theme_assessment_fails_closed_for_genai():
         assessment_required=True,
     )
 
-    assert ok is False
-    assert missing and suggestions
-    assert meta["d_action_assessment_missing"] is True
-    assert meta["rubric_level_estimate"]["D1"] == "2 接近"
+    assert ok is True
+    assert missing == suggestions == []
+    assert "d_action_assessment_missing" not in meta
+    assert meta["rubric_level_estimate"]["D1"] == "3 達標"
 
 
-def test_d_week3_prompt_defines_narrow_action_scope_not_generic_responsibility():
+def test_d_prompt_marks_theme_scope_as_soft_guidance_only():
     from app.prompts.builders.writing_feedback import build_genai_feedback_prompts
 
     system_prompt, _ = build_genai_feedback_prompts(
@@ -561,7 +558,8 @@ def test_d_week3_prompt_defines_narrow_action_scope_not_generic_responsibility()
         book_pack=orid.BOOK_PACK_BY_WEEK[4],
     )
 
-    assert "D 段行動主題範圍" in system_prompt
+    assert "不得因未連主題而判未達標" in system_prompt
+    assert "非通過必要條件" in system_prompt
     assert "實際連到家人、家事或共同分擔" in system_prompt
     assert "不可用關鍵字清單評分" in system_prompt
 
@@ -583,7 +581,7 @@ def test_resolve_known_book_pack_always_overlays_latest_experiment_policy():
     assert resolved["key_events"] == stored["key_events"]
 
 
-def test_d_theme_policy_feedback_is_locked_before_generic_revision_scrub():
+def test_d_theme_guard_is_noop_even_with_off_theme_assessment():
     draft = "每天睡覺前，我會練習彈鋼琴三十分鐘。"
     ok, missing, suggestions, example, meta = orid._enforce_d_theme_alignment(
         stage="D",
@@ -603,10 +601,10 @@ def test_d_theme_policy_feedback_is_locked_before_generic_revision_scrub():
         },
     )
 
-    assert ok is False
-    assert "練習彈鋼琴" in missing[0]
-    assert "為家人主動做哪一件事" in suggestions[0]
-    assert example is None
+    assert ok is True
+    assert missing == suggestions == []
+    assert example == "以後遇到＿＿時，我會＿＿。"
+    assert "d_theme_alignment_guard" not in meta
 
 
 

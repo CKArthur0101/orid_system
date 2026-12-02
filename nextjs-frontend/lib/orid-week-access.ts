@@ -6,7 +6,7 @@ import { DEMO_WEEK, ORID_TOTAL_WEEKS as PLAN_TOTAL_WEEKS } from "@/lib/orid/week
 export const ORID_TOTAL_WEEKS = PLAN_TOTAL_WEEKS;
 
 /** 正式實驗已開放週次上限（含）：1..ORID_UNLOCKED_WEEKS 可進入。0 = 全部鎖住。 */
-export const ORID_UNLOCKED_WEEKS = 1;
+export const ORID_UNLOCKED_WEEKS = 2;
 
 /** 系統練習／說明用體驗週是否開放（與正式 1–7 分開）。 */
 export const ORID_DEMO_WEEK_OPEN = false;

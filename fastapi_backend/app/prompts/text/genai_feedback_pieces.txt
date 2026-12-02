@@ -8,7 +8,7 @@
 只評詮釋體會：必須同時有學到的道理或理解，以及支持該想法的書中內容。只有口號式道理或只有故事重述，最高第 2 級。生活連結是第 4 級表現，不是第 3 級必填。
 
 [D]
-只評行動決定：必須同時寫出適用的情況或對象，以及自己做得到、具體且呼應故事主題的行動。不要求固定句型；情境、對象、做法不是固定三項必填，但至少要有情況或對象，加上具體行動。只有『我要努力／分享／幫忙』等願望，最高第 2 級。必須依整句語意判斷，不可用關鍵字清單評分。
+只評行動決定：必須同時寫出適用的情況或對象，以及自己做得到的具體行動。不要求固定句型；情境、對象、做法不是固定三項必填，但至少要有情況或對象，加上具體行動。只有『我要努力／分享／幫忙』等願望，最高第 2 級。故事主題可作軟引導，不得因未連主題或缺少主題關鍵字而判未達標。必須依整句語意判斷，不可用關鍵字清單評分。
 
 [grounding_story]
 核對教材時看語意，不做逐字比對。只有明顯新增或寫錯人物、物品、事件才判未達標；省略非必要細節、角色簡稱及同義改寫都可接受。樹枝／枯枝／玩具、獨占／自己吃、砍樹／砍光光皆為近義；葉子項鍊／葉子娃娃為書內情節，不得說不一致。本段核心已齊時不得再用用詞微調擋通過。
@@ -41,7 +41,7 @@ D 段寫學生現實生活，不檢查是否出現書中人物、物品或情節
 以後遇到＿＿時，我會＿＿。
 
 [d_schema]
-d_action_assessment 必填，依整句語意填 has_self_action、action_is_concrete、theme_aligned、evidence_quote、missing_dimension。
+d_action_assessment 必填，依整句語意填 has_self_action、action_is_concrete、theme_aligned、evidence_quote、missing_dimension。theme_aligned 僅供觀察；不得因 theme_aligned=false 把 ok 改成 false。missing_dimension 只用 no_action／vague／situation（或 null），不要用 off_theme 擋通過。
 
 [d_schema_null]
 d_action_assessment 填 null。

@@ -24,7 +24,12 @@ import {
 import { TeacherDashboardHeaderDecor } from "@/components/orid/TeacherDashboardDecor";
 import { ResearchAnalyticsPanel } from "@/components/teacher/ResearchAnalyticsPanel";
 import { isResearchObserverLogin } from "@/lib/orid/research-observer";
-import { DEMO_WEEK, ORID_TOTAL_WEEKS } from "@/lib/orid/week-flow";
+import {
+  DEMO_WEEK,
+  ORID_TOTAL_WEEKS,
+  isSynthesisWeek,
+  writableStages,
+} from "@/lib/orid/week-flow";
 import { useAuthenticatedUser } from "@/lib/use-authenticated-user";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -33,6 +38,8 @@ type ClassInfo = {
   name: string;
   year: number;
   external_code: string | null;
+  /** experimental / control；控制組儀表板不顯示回饋 ok */
+  study_condition?: string | null;
 };
 
 type StudentRow = {
@@ -61,6 +68,9 @@ type Overview = {
   active_students: number;
   completion_rate: number;
   feedback_ok_rate: number;
+  /** 本週達標分母：2／4／整合 1 */
+  expected_units?: number;
+  task_kind?: string;
   stage_distribution: Record<string, number>;
   students: StudentRow[];
 };
@@ -74,6 +84,8 @@ type StudentSummary = {
   current_stage: string;
   interaction_count: number;
   writing_completed_stages: number;
+  expected_units?: number;
+  task_kind?: string;
   stages_with_draft: string[];
   stage_texts?: Record<string, string>;
   last_activity_at: string | null;
@@ -121,6 +133,7 @@ const STAGE_COLORS: Record<string, string> = {
   R: "#e8a84d",
   I: "#66b88f",
   D: "#9f88cf",
+  SYNTHESIS: "#b8741f",
 };
 
 const TEACHER_CARD =
@@ -133,14 +146,43 @@ const STAGE_LABELS: Record<string, string> = {
   R: "感受 (R)",
   I: "意義 (I)",
   D: "行動 (D)",
+  SYNTHESIS: "整合寫作",
 };
-/** 班級概覽「曾動筆人數」長條順序：O～D 為有寫該段；最後一列為四段皆無內容 */
-const OVERVIEW_PARTICIPATION_ORDER = ["O", "R", "I", "D", "NOT_STARTED"] as const;
-function overviewParticipationLabel(stage: string): string {
-  if (stage === "NOT_STARTED") return "四段皆無寫作";
+const ORID_STAGES = ["O", "R", "I", "D"] as const;
+
+function expectedUnitsForWeek(week: number, fromApi?: number): number {
+  if (typeof fromApi === "number" && fromApi > 0) return fromApi;
+  if (isSynthesisWeek(week)) return 1;
+  const n = writableStages(week).length;
+  return n > 0 ? n : 4;
+}
+
+function overviewParticipationOrder(week: number): string[] {
+  if (isSynthesisWeek(week)) return ["SYNTHESIS", "NOT_STARTED"];
+  const stages = writableStages(week);
+  return [...(stages.length ? stages : ORID_STAGES), "NOT_STARTED"];
+}
+
+function overviewParticipationLabel(stage: string, week: number): string {
+  if (stage === "NOT_STARTED") {
+    if (isSynthesisWeek(week)) return "尚未撰寫整合稿";
+    const n = expectedUnitsForWeek(week);
+    return n === 2 ? "本週兩段皆未寫" : "本週應寫段落皆未寫";
+  }
   return STAGE_LABELS[stage] ?? stage;
 }
-const ORID_STAGES = ["O", "R", "I", "D"] as const;
+
+function completionRateSub(week: number): string {
+  if (isSynthesisWeek(week)) return "本週整合稿有內容";
+  const n = expectedUnitsForWeek(week);
+  return n === 2 ? "本週兩段皆有內容" : "本週四段皆有內容";
+}
+
+function feedbackOkRateSub(week: number): string {
+  if (isSynthesisWeek(week)) return "整合回饋達標";
+  const n = expectedUnitsForWeek(week);
+  return n === 2 ? "本週兩段皆獲達標" : "本週四段皆獲達標";
+}
 const WEEKS = [DEMO_WEEK, ...Array.from({ length: ORID_TOTAL_WEEKS }, (_, i) => i + 1)];
 const POST_TEST_STAGES = ["O", "R", "I", "D", "ALL"];
 
@@ -436,7 +478,11 @@ export default function TeacherDashboardPage() {
   const stageDist = overview?.stage_distribution ?? { NOT_STARTED: 0, O: 0, R: 0, I: 0, D: 0 };
   const classTotal = overview?.total_students ?? 0;
   const denom = Math.max(classTotal, 1);
-  const className = classes.find((c) => c.id === classId)?.name ?? "";
+  const selectedClass = classes.find((c) => c.id === classId);
+  const className = selectedClass?.name ?? "";
+  const isControlClass = (selectedClass?.study_condition || "").toLowerCase() === "control";
+  const weekExpectedUnits = expectedUnitsForWeek(week, overview?.expected_units);
+  const participationOrder = overviewParticipationOrder(week);
   const selectedStudent = overview?.students?.find((s) => s.student_id === selectedStudentId);
   const trackingStudentSelect = (
     <div className="flex flex-wrap items-center gap-4">
@@ -548,7 +594,11 @@ export default function TeacherDashboardPage() {
 
           {/* ===== TAB: 班級概覽 ===== */}
           <TabsContent value="overview" className="space-y-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div
+              className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${
+                isControlClass ? "lg:grid-cols-3" : "lg:grid-cols-4"
+              }`}
+            >
               <StatCard
                 icon={<Users className="h-5 w-5 text-[#3d7eb0]" />}
                 iconBg="bg-[#eef6fc]"
@@ -561,15 +611,17 @@ export default function TeacherDashboardPage() {
                 iconBg="bg-[#edf7f1]"
                 label="寫作完成率"
                 value={`${completionPct}%`}
-                sub="四格皆有內容"
+                sub={completionRateSub(week)}
               />
-              <StatCard
-                icon={<ThumbsUp className="h-5 w-5 text-[#b8741f]" />}
-                iconBg="bg-[#fdf5e8]"
-                label="回饋通過率"
-                value={`${feedbackOkPct}%`}
-                sub="四格皆獲達標"
-              />
+              {!isControlClass ? (
+                <StatCard
+                  icon={<ThumbsUp className="h-5 w-5 text-[#b8741f]" />}
+                  iconBg="bg-[#fdf5e8]"
+                  label="回饋通過率"
+                  value={`${feedbackOkPct}%`}
+                  sub={feedbackOkRateSub(week)}
+                />
+              ) : null}
               <StatCard
                 icon={<MessageSquare className="h-5 w-5 text-[#6f58a8]" />}
                 iconBg="bg-[#f3effa]"
@@ -588,18 +640,22 @@ export default function TeacherDashboardPage() {
                     ORID 階段參與（曾動筆人數）
                   </CardTitle>
                   <p className="text-sm text-amber-800/60">
-                    O～D 各列為有多少人「寫過該段」，可與總人數重疊；寫齊四段會同時反映在四列。與「學生清單／目前階段」游標無關。
+                    {isSynthesisWeek(week)
+                      ? "整合週：統計有多少人已撰寫整合稿。"
+                      : `本週僅統計應寫段落（${writableStages(week).join("・") || "O～D"}）；各列可與總人數重疊。`}
                   </p>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-3">
-                    {OVERVIEW_PARTICIPATION_ORDER.map((stage) => {
+                    {participationOrder.map((stage) => {
                       const count = stageDist[stage] ?? 0;
                       const pct = Math.round((count / denom) * 100);
                       return (
                         <div key={stage} className="space-y-1">
                           <div className="flex items-center justify-between text-base">
-                            <span className="font-medium text-amber-950">{overviewParticipationLabel(stage)}</span>
+                            <span className="font-medium text-amber-950">
+                              {overviewParticipationLabel(stage, week)}
+                            </span>
                             <span className="text-amber-800/55">
                               {count} 人（佔全班 {pct}%）
                             </span>
@@ -616,13 +672,13 @@ export default function TeacherDashboardPage() {
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-amber-800/60">
                     <span className="font-medium text-amber-900">全班 {classTotal} 人</span>
-                    {OVERVIEW_PARTICIPATION_ORDER.map((s) => (
+                    {participationOrder.map((s) => (
                       <div key={s} className="flex items-center gap-1.5">
                         <span
                           className="inline-block h-2.5 w-2.5 rounded-full"
                           style={{ backgroundColor: STAGE_COLORS[s] }}
                         />
-                        {overviewParticipationLabel(s)}
+                        {overviewParticipationLabel(s, week)}
                       </div>
                     ))}
                   </div>
@@ -640,32 +696,40 @@ export default function TeacherDashboardPage() {
                 <CardContent className="p-0">
                   <div className="max-h-[360px] overflow-auto">
                     <table className="w-full min-w-[760px] text-base">
-                      <thead className="sticky top-0 bg-amber-50/95">
+                      <thead className="sticky top-0 z-20 bg-amber-50/95">
                         <tr className="text-left text-amber-800/60">
-                          <th className="whitespace-nowrap px-4 py-2.5">學生</th>
+                          <th className="sticky left-0 z-30 whitespace-nowrap border-r border-amber-200/80 bg-amber-50 px-4 py-2.5 shadow-[2px_0_4px_-2px_rgba(120,80,40,0.18)]">
+                            學生
+                          </th>
                           <th className="whitespace-nowrap px-4 py-2.5">帳號</th>
                           <th className="whitespace-nowrap px-4 py-2.5">密碼</th>
                           <th className="px-4 py-2.5">階段</th>
                           <th className="px-4 py-2.5 text-center">寫作</th>
-                          <th className="px-4 py-2.5 text-center">回饋 ok</th>
+                          {!isControlClass ? (
+                            <th className="px-4 py-2.5 text-center">回饋 ok</th>
+                          ) : null}
                           <th className="w-8" />
                         </tr>
                       </thead>
                       <tbody>
                         {(overview?.students ?? []).map((row) => {
-                          const writePct = Math.round((row.writing_completed_stages / 4) * 100);
-                          const okPct = Math.round((row.feedback_ok_stages / 4) * 100);
+                          const writePct = Math.round(
+                            (row.writing_completed_stages / weekExpectedUnits) * 100
+                          );
+                          const okPct = Math.round(
+                            (row.feedback_ok_stages / weekExpectedUnits) * 100
+                          );
                           const needsAttention = row.interaction_count === 0;
                           return (
                             <tr
                               key={row.student_id}
-                              className="cursor-pointer border-t border-amber-100 transition hover:bg-amber-50/70"
+                              className="group cursor-pointer border-t border-amber-100 transition hover:bg-amber-50/70"
                               onClick={() => {
                                 setSelectedStudentId(row.student_id);
                                 setMainTab("tracking");
                               }}
                             >
-                              <td className="whitespace-nowrap px-4 py-2.5 font-medium text-amber-950">
+                              <td className="sticky left-0 z-10 whitespace-nowrap border-r border-amber-200/80 bg-[#fffcf7] px-4 py-2.5 font-medium text-amber-950 shadow-[2px_0_4px_-2px_rgba(120,80,40,0.18)] group-hover:bg-amber-50">
                                 {row.seat_no != null ? (
                                   <span className="mr-2 tabular-nums text-amber-800/70">{row.seat_no}</span>
                                 ) : null}
@@ -693,9 +757,11 @@ export default function TeacherDashboardPage() {
                               <td className="px-4 py-2.5">
                                 <MiniBar pct={writePct} color="#6aaee0" />
                               </td>
-                              <td className="px-4 py-2.5">
-                                <MiniBar pct={okPct} color="#66b88f" />
-                              </td>
+                              {!isControlClass ? (
+                                <td className="px-4 py-2.5">
+                                  <MiniBar pct={okPct} color="#66b88f" />
+                                </td>
+                              ) : null}
                               <td className="pr-3">
                                 <ChevronRight className="h-4 w-4 text-amber-800/40" />
                               </td>
@@ -704,7 +770,10 @@ export default function TeacherDashboardPage() {
                         })}
                         {!(overview?.students?.length) && (
                           <tr>
-                            <td colSpan={7} className="p-8 text-center text-amber-800/50">
+                            <td
+                              colSpan={isControlClass ? 6 : 7}
+                              className="p-8 text-center text-amber-800/50"
+                            >
                               尚無學生資料
                             </td>
                           </tr>
@@ -731,66 +800,45 @@ export default function TeacherDashboardPage() {
                   {trackingStudentSelect}
                   <Card className={TEACHER_CARD}>
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-base text-amber-950">ORID 完成狀態</CardTitle>
+                      <CardTitle className="text-base text-amber-950">
+                        {isSynthesisWeek(studentDetail.week) ? "整合寫作狀態" : "ORID 完成狀態"}
+                      </CardTitle>
                       <p className="text-base text-amber-800/60">
                         {studentLabel(studentDetail)} — {teacherWeekLabel(studentDetail.week)}
                       </p>
                       <p className="text-xs text-amber-800/50">
-                        各格「已完成」以本週寫入之草稿為準（與右欄「寫作完成」一致）；AI
-                        教練若仍停留在較前面的階段，不影響已撰寫的格子。
+                        {isSynthesisWeek(studentDetail.week)
+                          ? "「已完成」以本週整合稿是否有內容為準。"
+                          : "僅顯示本週應寫段落；「已完成」以本週草稿為準（與右欄「寫作完成」一致）。"}
                       </p>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                      {ORID_STAGES.map((stage) => {
+                      {(isSynthesisWeek(studentDetail.week)
+                        ? (["SYNTHESIS"] as const)
+                        : writableStages(studentDetail.week).length
+                          ? writableStages(studentDetail.week)
+                          : ORID_STAGES
+                      ).map((stage) => {
                         const hasDraft = (studentDetail.stages_with_draft ?? []).includes(stage);
-                        const coachRaw = studentDetail.current_stage ?? "NOT_STARTED";
-                        const coachIdx =
-                          coachRaw === "NOT_STARTED"
-                            ? -1
-                            : ORID_STAGES.includes(coachRaw as (typeof ORID_STAGES)[number])
-                              ? ORID_STAGES.indexOf(coachRaw as (typeof ORID_STAGES)[number])
-                              : -1;
-                        const stageIdx = ORID_STAGES.indexOf(stage);
-                        const coachAtThis = coachIdx >= 0 && stageIdx === coachIdx;
-
-                        let pct: number;
-                        let label: string;
-                        let emphasize: boolean;
-
-                        if (hasDraft) {
-                          label = "已完成";
-                          pct = 100;
-                          emphasize = false;
-                        } else if (coachRaw === "NOT_STARTED") {
-                          label = "未開始";
-                          pct = 0;
-                          emphasize = false;
-                        } else if (coachAtThis) {
-                          label = "輪到此格 · 尚未寫草稿";
-                          pct = 33;
-                          emphasize = true;
-                        } else if (coachIdx >= 0 && stageIdx > coachIdx) {
-                          label = "尚無草稿";
-                          pct = 0;
-                          emphasize = false;
-                        } else {
-                          label = "尚無草稿";
-                          pct = 0;
-                          emphasize = false;
-                        }
+                        const label = hasDraft ? "已完成" : "未開始";
+                        const pct = hasDraft ? 100 : 0;
 
                         return (
                           <div key={stage} className="space-y-1.5">
                             <div className="flex items-center justify-between text-base">
-                              <span className="font-medium text-amber-950">{STAGE_LABELS[stage]}</span>
-                              <span className={emphasize ? "font-medium text-amber-700" : "text-amber-800/55"}>
-                                {label}
+                              <span className="font-medium text-amber-950">
+                                {STAGE_LABELS[stage] ?? stage}
                               </span>
+                              <span className="text-amber-800/55">{label}</span>
                             </div>
                             <div className="h-4 overflow-hidden rounded-full bg-amber-100/80">
                               <div
                                 className="h-full rounded-full transition-all duration-700"
-                                style={{ width: `${pct}%`, backgroundColor: STAGE_COLORS[stage], opacity: pct === 0 ? 0 : 1 }}
+                                style={{
+                                  width: `${pct}%`,
+                                  backgroundColor: STAGE_COLORS[stage] ?? "#c4b5a0",
+                                  opacity: pct === 0 ? 0 : 1,
+                                }}
                               />
                             </div>
                             {(studentDetail.stage_texts?.[stage] ?? "").trim() ? (
@@ -804,31 +852,36 @@ export default function TeacherDashboardPage() {
                     </CardContent>
                   </Card>
 
-                  {/* Feedback analytics */}
-                  <Card className={TEACHER_CARD}>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="flex items-center gap-2 text-base text-amber-950">
-                        <Activity className="h-4 w-4 text-[#6f58a8]" />
-                        回饋分析
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-2 gap-3 text-center text-base lg:grid-cols-3">
-                        <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-3">
-                          <p className="text-2xl font-bold text-amber-950">{studentDetail.feedback_click_count}</p>
-                          <p className="mt-0.5 text-base text-amber-800/55">回饋使用次數</p>
+                  {/* Feedback analytics — AI 回饋路徑；控制組班級不顯示 */}
+                  {!isControlClass && studentDetail.condition !== "control" ? (
+                    <Card className={TEACHER_CARD}>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="flex items-center gap-2 text-base text-amber-950">
+                          <Activity className="h-4 w-4 text-[#6f58a8]" />
+                          回饋分析
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="grid grid-cols-2 gap-3 text-center text-base lg:grid-cols-3">
+                          <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-3">
+                            <p className="text-2xl font-bold text-amber-950">{studentDetail.feedback_click_count}</p>
+                            <p className="mt-0.5 text-base text-amber-800/55">回饋使用次數</p>
+                          </div>
+                          <div className="rounded-xl border border-emerald-100 bg-[#edf7f1] p-3">
+                            <p className="text-2xl font-bold text-[#3d8a63]">{studentDetail.feedback_ok_count}</p>
+                            <p className="mt-0.5 text-base text-amber-800/55">回饋通過次數</p>
+                          </div>
+                          <div className="rounded-xl border border-sky-100 bg-[#eef6fc] p-3">
+                            <p className="text-2xl font-bold text-[#3d7eb0]">
+                              {studentDetail.feedback_ok_stages}/
+                              {expectedUnitsForWeek(studentDetail.week, studentDetail.expected_units)}
+                            </p>
+                            <p className="mt-0.5 text-base text-amber-800/55">通過格數</p>
+                          </div>
                         </div>
-                        <div className="rounded-xl border border-emerald-100 bg-[#edf7f1] p-3">
-                          <p className="text-2xl font-bold text-[#3d8a63]">{studentDetail.feedback_ok_count}</p>
-                          <p className="mt-0.5 text-base text-amber-800/55">回饋通過次數</p>
-                        </div>
-                        <div className="rounded-xl border border-sky-100 bg-[#eef6fc] p-3">
-                          <p className="text-2xl font-bold text-[#3d7eb0]">{studentDetail.feedback_ok_stages}/4</p>
-                          <p className="mt-0.5 text-base text-amber-800/55">通過格數</p>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
+                      </CardContent>
+                    </Card>
+                  ) : null}
                 </div>
 
                 {/* Right: 數據／紀錄切換 + 統計或對話 thread */}
@@ -880,7 +933,10 @@ export default function TeacherDashboardPage() {
                           <FileText className="h-5 w-5 text-[#3d8a63]" />
                         </div>
                         <div>
-                          <p className="text-2xl font-bold text-amber-950">{studentDetail.writing_completed_stages}/4</p>
+                          <p className="text-2xl font-bold text-amber-950">
+                            {studentDetail.writing_completed_stages}/
+                            {expectedUnitsForWeek(studentDetail.week, studentDetail.expected_units)}
+                          </p>
                           <p className="text-base text-amber-800/55">寫作完成</p>
                         </div>
                       </CardContent>
@@ -1203,10 +1259,23 @@ function TeachingTips({
     tips.push("學生已到行動階段，提醒設定具體可執行、可追蹤的行動計畫。");
   }
 
-  if (student.writing_completed_stages >= 4 && student.feedback_ok_stages >= 4) {
-    tips.push("本週 ORID 四階段寫作與回饋皆完成，表現優異！");
-  } else if (student.writing_completed_stages >= 4) {
-    tips.push("四階段寫作已完成，可提醒確認每格均通過回饋評估。");
+  const need = expectedUnitsForWeek(student.week, student.expected_units);
+  if (student.writing_completed_stages >= need && student.feedback_ok_stages >= need) {
+    tips.push(
+      isSynthesisWeek(student.week)
+        ? "本週整合稿與回饋皆完成，表現優異！"
+        : need === 2
+          ? "本週兩段寫作與回饋皆完成，表現優異！"
+          : "本週 ORID 四階段寫作與回饋皆完成，表現優異！"
+    );
+  } else if (student.writing_completed_stages >= need) {
+    tips.push(
+      isSynthesisWeek(student.week)
+        ? "整合稿已有內容，可提醒確認回饋達標。"
+        : need === 2
+          ? "本週兩段寫作已完成，可提醒確認均通過回饋評估。"
+          : "四階段寫作已完成，可提醒確認每格均通過回饋評估。"
+    );
   }
 
   if (tips.length === 0) {

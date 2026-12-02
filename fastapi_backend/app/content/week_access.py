@@ -8,7 +8,7 @@ from __future__ import annotations
 from app.content.week_plan import DEMO_WEEK, is_valid_week
 
 # 0 = lock all formal weeks 1..7. Raise this when the experiment opens each week.
-UNLOCKED_FORMAL_WEEKS = 1
+UNLOCKED_FORMAL_WEEKS = 2
 
 # Practice week stays available for briefing / system walkthrough.
 DEMO_WEEK_OPEN = False

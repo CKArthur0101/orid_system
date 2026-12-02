@@ -43,10 +43,12 @@ def test_all_books_share_identical_orid_and_sel_standards():
     assert WEEK3_SEL_RUBRIC is not WEEK5_SEL_RUBRIC
 
 
-def test_unified_d_level_three_requires_action_and_story_alignment():
+def test_unified_d_level_three_requires_concrete_action_not_story_theme():
     level_three = WEEK1_ORID_RUBRIC["by_stage"]["D"][0]["levels"][2]["desc"]
     assert "具體可行" in level_three
-    assert "呼應故事體會" in level_three
+    assert "情況或對象" in level_three
+    assert "呼應故事" not in level_three
+    assert "主題" not in level_three
 
 
 class TestParseLevel:
