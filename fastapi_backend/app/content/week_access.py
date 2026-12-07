@@ -15,7 +15,9 @@ DEMO_WEEK_OPEN = False
 
 # Per-login preview: login (email local-part or full email) → max unlocked formal week.
 # Overrides the global lock for that account only when higher than UNLOCKED_FORMAL_WEEKS.
-WEEK_PREVIEW_ALLOWLIST: dict[str, int] = {}
+WEEK_PREVIEW_ALLOWLIST: dict[str, int] = {
+    "114524020": 3,  # preview Week 3 synthesis only for this account
+}
 
 
 

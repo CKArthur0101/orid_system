@@ -6,6 +6,7 @@ a pass. They do not require a particular sentence pattern.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 _VAGUE = (
@@ -13,6 +14,7 @@ _VAGUE = (
     "多一些",
     "更努力",
     "要努力",
+    "努力",
     "更主動",
     "主動一點",
     "幫助別人",
@@ -24,6 +26,7 @@ _VAGUE = (
     "更用心",
     "用心一點",
 )
+# Keep common classroom action verbs; missing verbs caused false no_action loops.
 _CONCRETE = (
     "問",
     "借",
@@ -47,14 +50,24 @@ _CONCRETE = (
     "切",
     "撿",
     "摺",
+    "折",
     "掛",
     "種",
     "撒",
     "晾",
     "分給",
     "分享",
+    "教",
+    "走",
+    "陪",
+    "幫",
+    "送",
+    "給",
+    "練",
+    "道歉",
+    "提醒",
 )
-_DO_WITH = ("家事", "碗", "床", "衣服", "飯", "桌子", "房間", "地板", "盤子")
+_DO_WITH = ("家事", "碗", "床", "衣服", "飯", "桌子", "房間", "地板", "盤子", "題", "數學")
 _SITUATION = (
     "下次",
     "以後",
@@ -83,6 +96,10 @@ _SITUATION = (
     "哥哥",
     "姊姊",
     "姐姐",
+    "有人",
+    "別人",
+    "他",
+    "她",
 )
 
 _CONTROL_GAP = {
@@ -90,6 +107,8 @@ _CONTROL_GAP = {
     "vague": "這比較像心願。請寫出你要做的那一步。",
     "situation": "再寫出這個動作是在什麼時候，或是對誰做。",
 }
+
+_ACTION_START = re.compile(r"(我會|我要|我打算|我可以|我想)")
 
 
 def action_scope_markers(book_pack: dict[str, Any] | None) -> tuple[str, ...]:
@@ -99,10 +118,31 @@ def action_scope_markers(book_pack: dict[str, Any] | None) -> tuple[str, ...]:
 
 
 def _self_clause(text: str) -> str:
-    idx = text.rfind("我")
+    """Prefer the last explicit action stem (我會／我要…), not any trailing 我."""
+    raw = text or ""
+    matches = list(_ACTION_START.finditer(raw))
+    if matches:
+        start = matches[-1].start()
+        return raw[start : start + 60]
+    idx = raw.rfind("我")
     if idx < 0:
-        return text
-    return text[idx : idx + 48]
+        return raw
+    return raw[idx : idx + 48]
+
+
+def _quote_for_gap(text: str) -> str:
+    """Quote the action clause without cutting mid-thought at a fixed 18 chars."""
+    clause = _self_clause(text).strip().rstrip("。！？\n\r")
+    if not clause:
+        clause = (text or "").strip().rstrip("。！？\n\r")
+    if len(clause) <= 28:
+        return clause
+    # Prefer a punctuation-bounded prefix when the clause is long.
+    for mark in ("，", "。", "！", "？", "、", " "):
+        cut = clause.find(mark, 8)
+        if 8 <= cut <= 28:
+            return clause[:cut]
+    return clause[:28]
 
 
 def action_level3_gap(text: str, book_pack: dict[str, Any] | None = None) -> str | None:
@@ -191,7 +231,7 @@ def experimental_action_override(
     if keep_model_sentences and missing:
         return False, missing[:1], suggestions[:1], out
 
-    quote = (student_text or "").strip().rstrip("。！？")[:18]
+    quote = _quote_for_gap(student_text)
     if gap == "situation":
         miss = f"你寫的「{quote}」還沒有寫出在什麼時候做，或是對誰做。"
         question = "這件事你會在什麼時候做，或是對誰做？"
