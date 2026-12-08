@@ -2058,7 +2058,7 @@ export default function WeekBookPage() {
                             {STAGE_COPY_LABELS[sk]}
                           </button>
                         </div>
-                        <div className="max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#fffcf7] px-2 py-1.5 text-[13px] leading-snug text-amber-950/90">
+                        <div className="whitespace-pre-wrap rounded-lg bg-[#fffcf7] px-2 py-1.5 text-[13px] leading-snug text-amber-950/90">
                           {text || "（這段還沒有寫作內容）"}
                         </div>
                       </div>
