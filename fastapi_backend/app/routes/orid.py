@@ -112,6 +112,7 @@ from app.prompts.policy.turn_destination import (
 from app.prompts.builders.checker import build_book_grounding_checker_prompts
 from app.prompts.policy.grounding import (
     align_grounding_span,
+    clear_synthesis_mismatch_quote_if_book_supported,
     extract_story_reference_blob,
     extract_unsupported_action_phrase,
     extract_wrong_concrete_noun,
@@ -3164,8 +3165,13 @@ async def _judge_synthesis_like_experimental(
         mismatch_quote = first_concrete_mismatch_sentence(
             text, book_pack, canonical_pack if isinstance(canonical_pack, dict) else None
         )
+    mismatch_quote = clear_synthesis_mismatch_quote_if_book_supported(
+        mismatch_quote, text, book_pack
+    )
     system_prompt = build_synthesis_coach_system_prompt(
-        book_context=build_book_context_block(book_pack),
+        book_context=build_book_context_block(
+            book_pack, max_events=8, max_excerpts=10, max_chars=3200
+        ),
         week1_orid_lines=slots,
         source_weeks=prior_weeks,
         student_display_name=(getattr(user, "display_name", None) or "").strip() or None,
@@ -3640,7 +3646,6 @@ async def writing_coach_chat(
         prior_orid_slots = await _orid_stage_slots_from_weeks(
             db, user.id, session.id, prior_orid_weeks
         )
-        book_context = build_book_context_block(book_pack)
         syn_phase = getattr(data, "synthesis_phase", None)
         syn_round = int(getattr(data, "feedback_round", None) or 1)
         if syn_round not in (1, 2):
@@ -3676,6 +3681,16 @@ async def writing_coach_chat(
             mismatch_quote = first_concrete_mismatch_sentence(
                 body, book_pack, canonical_pack if isinstance(canonical_pack, dict) else None
             )
+        # Drop false "not in book" quotes when the span is actually supported
+        # by story excerpts / near-synonyms (verbatim paste was being denied).
+        mismatch_quote = clear_synthesis_mismatch_quote_if_book_supported(
+            mismatch_quote, body, book_pack
+        )
+        # Synthesis needs page excerpts; default max_excerpts=0 hid book dialogue
+        # and caused the model to deny in-book lines.
+        book_context = build_book_context_block(
+            book_pack, max_events=8, max_excerpts=10, max_chars=3200
+        )
         sys_p = build_synthesis_coach_system_prompt(
             book_context=book_context,
             week1_orid_lines=prior_orid_slots,

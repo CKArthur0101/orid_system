@@ -325,6 +325,14 @@ def build_synthesis_coach_system_prompt(
         looks_pasted=pasted,
         hard_stitched_boundaries=hard_stitched_boundaries,
     )
+    grounding_guard = (
+        "【整合寫作｜教材核對提醒】\n"
+        "核對故事時只依據【教材脈絡】的摘錄與關鍵事件。"
+        "學生句子若與摘錄相同或近義（含照抄對白、略改標點），屬書中情節："
+        "禁止說對不上／故事裡沒有；若幾乎整段照抄，只提醒用自己的話並補感受或行動。"
+        "唯有教材脈絡完全找不到的人物／物品／事件，才可當「和書不符」的唯一缺口。"
+    )
+    mid = f"{mid}\n\n{grounding_guard}" if mid else grounding_guard
     quote = (material_mismatch_quote or "").strip()
     if quote:
         mismatch_block = (
@@ -334,7 +342,7 @@ def build_synthesis_coach_system_prompt(
             "先肯定他另外寫到的地方，再指出上面那一句和故事對不上，最後只問一個問題，請他回想故事裡那一件事。"
             "不要說出教材裡的正確名稱或後續情節。"
         )
-        mid = f"{mid}\n\n{mismatch_block}" if mid else mismatch_block
+        mid = f"{mid}\n\n{mismatch_block}"
     weeks_list = [int(w) for w in (source_weeks or []) if str(w).strip()]
     source_label = f"第 {'、'.join(str(w) for w in weeks_list)} 週" if weeks_list else "之前"
     return format_synthesis_coach_playbook(

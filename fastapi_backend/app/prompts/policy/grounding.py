@@ -969,10 +969,17 @@ _BOOK_SUPPORTED_MARKERS: tuple[str, ...] = (
     "柿子蒂",
     "陀螺",
     "枯葉",
+    "樹葉",
+    "葉子",
     "樹枝",
     "枯枝",
     "串麵糰",
+    "麵粉糰",
     "烤麵包",
+    "香味",
+    "狼吞虎嚥",
+    "圍牆",
+    "抱著樹枝",
     "倉庫",
     "樹樁",
     "種子",
@@ -1136,5 +1143,59 @@ def soften_overstrict_grounding_feedback(
         )
     return True, [], []
 
+
+def synthesis_mismatch_quote_is_book_supported(
+    quote: str,
+    student_text: str,
+    book_pack: Optional[dict[str, Any]],
+) -> bool:
+    """True when a synthesis 'mismatch' quote is actually supported by the book pack.
+
+    Used to drop false contradictions before the synthesis coach is forced to
+    say the sentence is not in the story (common with near-verbatim book paste).
+    """
+    q = (quote or "").strip().strip("「」\"' ")
+    if len(q) < 4 or not isinstance(book_pack, dict):
+        return False
+    # Real hard errors (wrong food / absurd props) stay mismatches.
+    if extract_wrong_concrete_noun(q, book_pack) or extract_wrong_concrete_noun(
+        student_text, book_pack
+    ):
+        return False
+    blob = extract_story_reference_blob(book_pack)
+    if not blob:
+        return False
+    qn = normalize_match_text(q)
+    if len(qn) >= 8 and qn in blob:
+        return True
+    # Long contiguous overlap with book blob (verbatim paste with light edits).
+    if len(qn) >= 16:
+        window = min(36, len(qn))
+        for i in range(0, len(qn) - window + 1, max(1, window // 3)):
+            if qn[i : i + window] in blob:
+                return True
+    if student_uses_supported_event_paraphrase(
+        student_text or q, book_pack, focus_text=q
+    ):
+        return True
+    # Marker-heavy book lines (項鍊／烤麵包／香味／樹枝…) should not be denied.
+    markers_hit = [m for m in _BOOK_SUPPORTED_MARKERS if m in q]
+    if markers_hit and all(normalize_match_text(m) in blob for m in markers_hit):
+        return True
+    return False
+
+
+def clear_synthesis_mismatch_quote_if_book_supported(
+    quote: str,
+    student_text: str,
+    book_pack: Optional[dict[str, Any]],
+) -> str:
+    """Return '' when the mismatch quote is book-supported; otherwise keep quote."""
+    q = (quote or "").strip()
+    if not q:
+        return ""
+    if synthesis_mismatch_quote_is_book_supported(q, student_text, book_pack):
+        return ""
+    return q
 
 

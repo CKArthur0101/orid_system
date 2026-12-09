@@ -363,10 +363,12 @@ def _extract_submission_research_fields(content: str | None) -> dict[str, str]:
     for stage in ("O", "R", "I", "D"):
         fields[f"{stage}_text"] = ""
         fields[f"{stage}_feedback_ok"] = ""
+        fields[f"{stage}_feedback_ok_corrected"] = ""
         fields[f"{stage}_rubric_focus"] = ""
         fields[f"{stage}_rubric_level_estimate"] = ""
     # Badge snapshot
     fields["earned_badges"] = ""
+    fields["research_correction_note"] = ""
 
     if not content:
         return fields
@@ -391,10 +393,28 @@ def _extract_submission_research_fields(content: str | None) -> dict[str, str]:
             if not isinstance(d1_feedback, dict):
                 continue
             fields[f"{stage}_feedback_ok"] = _csv_bool(d1_feedback.get("ok"))
+            # Default corrected = original until a research_corrections override exists.
+            fields[f"{stage}_feedback_ok_corrected"] = fields[f"{stage}_feedback_ok"]
             meta = d1_feedback.get("meta")
             if isinstance(meta, dict):
                 fields[f"{stage}_rubric_focus"] = str(meta.get("rubric_focus") or "").strip()
                 fields[f"{stage}_rubric_level_estimate"] = str(meta.get("rubric_level_estimate") or "").strip()
+
+    # Optional manual remediation block: original ok stays in *_feedback_ok.
+    corrections = obj.get("research_corrections")
+    if isinstance(corrections, dict):
+        note = str(corrections.get("reason") or "").strip()
+        fields["research_correction_note"] = note
+        corr_stages = corrections.get("stages")
+        if isinstance(corr_stages, dict):
+            for stage in ("O", "R", "I", "D"):
+                stage_corr = corr_stages.get(stage)
+                if not isinstance(stage_corr, dict):
+                    continue
+                if "ok_corrected" in stage_corr:
+                    fields[f"{stage}_feedback_ok_corrected"] = _csv_bool(
+                        stage_corr.get("ok_corrected")
+                    )
 
     # Badge snapshot from writing content
     earned_badges = obj.get("earnedBadges")
@@ -1124,10 +1144,12 @@ async def export_class_csv(
             [
                 f"{stage}_text",
                 f"{stage}_feedback_ok",
+                f"{stage}_feedback_ok_corrected",
                 f"{stage}_rubric_focus",
                 f"{stage}_rubric_level_estimate",
             ]
         )
+    research_headers.append("research_correction_note")
     badge_headers = [
         "badge_start_earned", "badge_start_earned_at",
         "badge_30_earned", "badge_30_earned_at",

@@ -109,6 +109,9 @@ _CONTROL_GAP = {
 }
 
 _ACTION_START = re.compile(r"(我會|我要|我打算|我可以|我想)")
+_SENTENCE_END = re.compile(r"[。！？\n]")
+# Soft UI cap only; never hard-cut mid-thought when no punctuation boundary exists.
+_SOFT_QUOTE_MAX = 160
 
 
 def action_scope_markers(book_pack: dict[str, Any] | None) -> tuple[str, ...]:
@@ -117,32 +120,44 @@ def action_scope_markers(book_pack: dict[str, Any] | None) -> tuple[str, ...]:
     return tuple(str(item).strip() for item in raw if str(item).strip())
 
 
+def _clause_from(raw: str, start: int) -> str:
+    """Take from start through the end of that sentence, or the rest of the draft."""
+    rest = raw[start:]
+    end = _SENTENCE_END.search(rest)
+    if end and end.start() > 0:
+        return rest[: end.start()].strip()
+    return rest.strip()
+
+
 def _self_clause(text: str) -> str:
-    """Prefer the last explicit action stem (我會／我要…), not any trailing 我."""
+    """Full action clause from the last 我會／我要… (or last 我) to sentence end.
+
+    Judgment and quotes both use this full clause — no fixed 48/60-char window.
+    """
     raw = text or ""
     matches = list(_ACTION_START.finditer(raw))
     if matches:
-        start = matches[-1].start()
-        return raw[start : start + 60]
+        return _clause_from(raw, matches[-1].start())
     idx = raw.rfind("我")
     if idx < 0:
         return raw
-    return raw[idx : idx + 48]
+    return _clause_from(raw, idx)
 
 
 def _quote_for_gap(text: str) -> str:
-    """Quote the action clause without cutting mid-thought at a fixed 18 chars."""
+    """Quote the full action clause; soft-truncate only at punctuation if extreme."""
     clause = _self_clause(text).strip().rstrip("。！？\n\r")
     if not clause:
         clause = (text or "").strip().rstrip("。！？\n\r")
-    if len(clause) <= 28:
+    if len(clause) <= _SOFT_QUOTE_MAX:
         return clause
-    # Prefer a punctuation-bounded prefix when the clause is long.
-    for mark in ("，", "。", "！", "？", "、", " "):
-        cut = clause.find(mark, 8)
-        if 8 <= cut <= 28:
+    window = clause[:_SOFT_QUOTE_MAX]
+    for mark in ("，", "。", "！", "？", "、", "；", " ", "\n"):
+        cut = window.rfind(mark)
+        if cut >= 24:
             return clause[:cut]
-    return clause[:28]
+    # Prefer the full clause over a mid-thought hard cut.
+    return clause
 
 
 def action_level3_gap(text: str, book_pack: dict[str, Any] | None = None) -> str | None:
