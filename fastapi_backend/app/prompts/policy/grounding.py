@@ -219,6 +219,10 @@ def extract_story_reference_blob(book_pack: Optional[dict[str, Any]]) -> str:
         s = str(x or "").strip()
         if s:
             parts.append(s)
+    for x in (book_pack.get("illustration_notes") or [])[:10]:
+        s = str(x or "").strip()
+        if s:
+            parts.append(s)
     for x in (book_pack.get("core_theme") or [])[:20]:
         s = str(x or "").strip()
         if s:
@@ -865,6 +869,9 @@ _BOOK_EVENT_PARAPHRASE_GROUPS_BY_TITLE: dict[str, tuple[tuple[str, ...], ...]] =
         ("像豬圈", "家裡很亂", "家裡亂七八糟", "家裡變得很髒", "沒人整理家裡"),
         ("一起分工", "一起做家事", "大家幫忙", "全家幫忙", "爸爸和孩子開始做家事"),
         ("修車", "修理車子", "把車修好", "媽媽會修車"),
+        ("車子", "一輛車", "漂亮的車", "車庫"),
+        ("看電視", "看電視機", "坐在沙發上看電視", "躺在沙發上看電視"),
+        ("變成豬", "變成小豬", "變成豬的樣子", "豬鼻子", "豬耳朵", "長出豬鼻", "像豬一樣"),
     ),
     "不會寫字的獅子": (
         ("不會寫字", "不識字", "不會寫信", "不知道怎麼寫字", "不懂得寫字"),

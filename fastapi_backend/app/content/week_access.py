@@ -8,7 +8,7 @@ from __future__ import annotations
 from app.content.week_plan import DEMO_WEEK, is_valid_week
 
 # 0 = lock all formal weeks 1..7. Raise this when the experiment opens each week.
-UNLOCKED_FORMAL_WEEKS = 3
+UNLOCKED_FORMAL_WEEKS = 5
 
 # Practice week stays available for briefing / system walkthrough.
 DEMO_WEEK_OPEN = False
@@ -16,8 +16,8 @@ DEMO_WEEK_OPEN = False
 # Per-login preview: login (email local-part or full email) → max unlocked formal week.
 # Overrides the global lock for that account only when higher than UNLOCKED_FORMAL_WEEKS.
 WEEK_PREVIEW_ALLOWLIST: dict[str, int] = {
-    "114524020": 3,  # preview Week 3 synthesis (experimental)
-    "con_group": 3,  # preview Week 3 synthesis (control)
+    "114524020": 5,  # preview through Week 5 朱家整合寫作 (experimental)
+    "con_group": 5,  # preview through Week 5 朱家整合寫作 (control)
 }
 
 

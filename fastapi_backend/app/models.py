@@ -20,6 +20,9 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     orid_condition_updated_at = Column(DateTime(timezone=True), nullable=True)
     password_change_used = Column(Boolean, nullable=False, default=False, server_default="false")
     password_visible = Column(Text, nullable=True)
+    # True: participant still uses the system and data is stored, but is hidden from
+    # teacher dashboards/exports and not counted in research statistics.
+    research_excluded = Column(Boolean, nullable=False, default=False, server_default="false")
     items = relationship("Item", back_populates="user", cascade="all, delete-orphan")
 
 

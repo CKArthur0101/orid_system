@@ -132,6 +132,11 @@ def build_book_context_block(
             if len(excerpts) >= max_excerpts:
                 break
 
+    raw_illustrations = book_pack.get("illustration_notes") or []
+    illustrations: list[str] = []
+    if isinstance(raw_illustrations, list):
+        illustrations = [str(x).strip() for x in raw_illustrations if str(x).strip()][:6]
+
     core_theme = book_pack.get("core_theme") or []
     themes: list[str] = []
     if isinstance(core_theme, list):
@@ -171,6 +176,11 @@ def build_book_context_block(
         f"- 角色：{'、'.join(char_lines) if char_lines else '（未提供）'}",
         f"- 重要事件（依序）：{' / '.join(events) if events else '（未提供）'}",
         *([f"- 教材原文摘錄：{' / '.join(excerpts)}"] if excerpts else []),
+        *(
+            [f"- 書中插畫（圖畫裡畫到的也算書裡有的內容，不可說不一致）：{' / '.join(illustrations)}"]
+            if illustrations
+            else []
+        ),
         f"- 寫作提示：{' | '.join(guide_parts) if guide_parts else '（未提供）'}",
     ]
     if task_hints:

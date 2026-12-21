@@ -351,7 +351,11 @@ async def admin_list_classes(
         sc = await db.scalar(
             select(func.count())
             .select_from(StudentClassMembership)
-            .where(StudentClassMembership.class_id == cls.id)
+            .join(User, User.id == StudentClassMembership.student_id)
+            .where(
+                StudentClassMembership.class_id == cls.id,
+                User.research_excluded.is_(False),
+            )
         )
         tc = await db.scalar(
             select(func.count())
@@ -421,7 +425,11 @@ async def admin_update_class(
     sc = await db.scalar(
         select(func.count())
         .select_from(StudentClassMembership)
-        .where(StudentClassMembership.class_id == cls.id)
+        .join(User, User.id == StudentClassMembership.student_id)
+        .where(
+            StudentClassMembership.class_id == cls.id,
+            User.research_excluded.is_(False),
+        )
     )
     tc = await db.scalar(
         select(func.count())

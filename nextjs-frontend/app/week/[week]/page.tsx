@@ -2339,9 +2339,7 @@ export default function WeekBookPage() {
                         className="h-8 w-8 object-contain sm:h-9 sm:w-9 md:h-10 md:w-10"
                         aria-hidden
                       />
-                      {writingData.synthesis_round1_completed
-                        ? "取得整合回饋（第二輪）"
-                        : "取得整合回饋"}
+                      取得整合回饋
                     </>
                   )}
                 </button>

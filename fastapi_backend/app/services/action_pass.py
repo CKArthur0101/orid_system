@@ -110,6 +110,12 @@ _CONTROL_GAP = {
 
 _ACTION_START = re.compile(r"(我會|我要|我打算|我可以|我想)")
 _SENTENCE_END = re.compile(r"[。！？\n]")
+_GAP_SENTENCE_SPLIT = re.compile(r"[。！？；\n]")
+# Explicit "doable step" phrasing that stands in for 我 (kept narrow on purpose:
+# bare 會／應該／就會 would let principles and pasted story text pass).
+_ACTION_MODAL = re.compile(
+    r"(就可以|可以先|可以在|可以幫|可以去|可以把|可以做|會先|要先)"
+)
 # Soft UI cap only; never hard-cut mid-thought when no punctuation boundary exists.
 _SOFT_QUOTE_MAX = 160
 
@@ -170,22 +176,31 @@ def action_level3_gap(text: str, book_pack: dict[str, Any] | None = None) -> str
     raw = (text or "").strip()
     if not raw:
         return "no_action"
-    clause = _self_clause(raw)
-    cleaned = clause
-    for word in _VAGUE:
-        cleaned = cleaned.replace(word, "")
-    has_self = "我" in raw
-    concrete = any(word in cleaned for word in _CONCRETE) or (
-        "做" in cleaned and any(word in cleaned for word in _DO_WITH)
-    )
-    vague = any(word in clause for word in _VAGUE)
-    if not has_self or not (concrete or vague):
-        return "no_action"
-    if not concrete:
-        return "vague"
-    if not any(word in raw for word in _SITUATION):
-        return "situation"
-    return None
+    # Judge every sentence, not only the last one: one weak closing line (e.g. a
+    # filled-in "我可以做的一件小事是…") must not hide a valid action before it.
+    saw_wish = False
+    for sentence in _GAP_SENTENCE_SPLIT.split(raw):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        # "我" is not required when the sentence itself states a doable step
+        # ("一回家寫完功課就可以先幫忙收桌子"). 先生 must not count as 先.
+        if "我" not in sentence and not _ACTION_MODAL.search(sentence.replace("先生", "")):
+            continue
+        clause = _self_clause(sentence) if "我" in sentence else sentence
+        cleaned = clause
+        for word in _VAGUE:
+            cleaned = cleaned.replace(word, "")
+        concrete = any(word in cleaned for word in _CONCRETE) or (
+            "做" in cleaned and any(word in cleaned for word in _DO_WITH)
+        )
+        if concrete:
+            if not any(word in raw for word in _SITUATION):
+                return "situation"
+            return None
+        if any(word in clause for word in _VAGUE):
+            saw_wish = True
+    return "vague" if saw_wish else "no_action"
 
 
 def control_action_gap_text(text: str, book_pack: dict[str, Any] | None = None) -> str | None:

@@ -719,7 +719,8 @@ export default function TeacherDashboardPage() {
                           const okPct = Math.round(
                             (row.feedback_ok_stages / weekExpectedUnits) * 100
                           );
-                          const needsAttention = row.interaction_count === 0;
+                          // 本週一格都還沒動筆才標「需關注」（兩組通用；對照組沒有 AI 對話）
+                          const needsAttention = row.current_stage === "NOT_STARTED";
                           return (
                             <tr
                               key={row.student_id}

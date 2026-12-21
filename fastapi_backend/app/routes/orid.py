@@ -137,6 +137,14 @@ from app.services.orid_condition import (
 from app.services.orid_writing_store import ensure_orid_writing_obj, upsert_feedback_into_stage
 from app.services.control_check import silent_stage_checks, silent_synthesis_checks
 from app.services.action_pass import cap_synthesis_action_level, experimental_action_override
+from app.services.synthesis_essay import (
+    KEEP_ESSAY_REPLY,
+    cap_synthesis_levels_for_essay,
+    essay_lost_support,
+    essay_support_present,
+    previous_synthesis_student_text,
+    withhold_new_synthesis_badges,
+)
 from app.content.week_plan import (
     DEMO_WEEK,
     STAGE_KEYS,
@@ -543,7 +551,7 @@ BOOK_PACK_BY_WEEK: dict[int, dict[str, Any]] = {
     # ── Book 2：《朱家故事》 ─────────────────────────────────────────────────
     3: {
         "schema": "book_pack_v1",
-        "version": 1,
+        "version": 2,
         "rag_source": "file",
         "embedding_bundle_id": "week_3",
         "full_text_path": "/app/shared-data/book_pack_week3.json",
@@ -566,7 +574,7 @@ BOOK_PACK_BY_WEEK: dict[int, dict[str, Any]] = {
         ],
         "setting": ["朱家的花園洋房", "餐桌與廚房", "壁爐旁", "家中各個房間", "車庫"],
         "key_events": [
-            "朱先生和兩個兒子小吉、小利住在漂亮的花園洋房裡，朱太太在家中忙著。",
+            "朱先生和兩個兒子小吉、小利住在漂亮的花園洋房裡，還有一輛很漂亮的車子放在很漂亮的車庫裡，朱太太在家中忙著。",
             "每天早上，朱先生在出門上班前叫朱太太拿早飯；小吉和小利在出門上學前也催朱太太準備早飯。",
             "大家全出門後，朱太太清洗碗盤、鋪床、清掃房間，然後才出門上班。",
             "每天傍晚，孩子們放學後催朱太太準備晚飯；朱先生下班後也說餓死了要朱太太快點。",
@@ -579,8 +587,12 @@ BOOK_PACK_BY_WEEK: dict[int, dict[str, Any]] = {
             "朱先生、小吉和小利哀求朱太太留下來，朱太太決定留下。",
             "之後朱先生幫忙洗碗盤和燙衣服，小吉和小利幫忙鋪床，大家一起做晚飯；朱太太也幫忙修好了車子。",
         ],
+        "illustration_notes": [
+            "朱太太忙著做家事時，朱先生和孩子常坐在沙發上看電視，沒有人幫忙。",
+            "朱太太離開後，朱先生和孩子們的樣子越來越像豬，長出豬鼻子和豬耳朵，最後變成豬的模樣。",
+        ],
         "story_excerpts": [
-            "這是朱先生和他的兩個兒子，小吉和小利。他們住在這幢很漂亮的花園洋房裏。朱太太正在房子裏忙著。",
+            "這是朱先生和他的兩個兒子，小吉和小利。他們住在這幢很漂亮的花園洋房裏。他們還有一輛很漂亮的車子，放在很漂亮的車庫裏。朱太太正在房子裏忙著。",
             "「太太！快點！拿我的早飯來。」每天早上，朱先生在出門上班前，總會這樣叫。「媽！快點！早飯呢？」小吉和小利在出門上學前，總會這樣叫。",
             "他們全都出門以後，朱太太就開始清洗早餐留下的碗盤……鋪好每個人的床……清掃每個房間的地毯……然後才出門上班。",
             "「媽，快點！晚飯好了沒有？」每天傍晚，孩子們從學校回來，總會這樣叫。「老婆，快點！我餓死了！」每天傍晚，朱先生下班回來，總會這樣叫。",
@@ -649,6 +661,8 @@ BOOK_PACK_BY_WEEK: dict[int, dict[str, Any]] = {
                 "最後朱太太幫忙修的是車子（不是房子或其他物品）",
                 "朱先生幫忙洗碗盤和燙衣服；小吉和小利幫忙鋪床",
                 "朱太太是自己走回家的（不是被找回來的）",
+                "朱家有一輛很漂亮的車子，放在很漂亮的車庫裡",
+                "插畫中朱先生和孩子們常坐在沙發上看電視；朱太太離開後他們漸漸變成豬的模樣（豬鼻子、豬耳朵）",
             ],
             "common_errors": [
                 {"student_may_write": "朱太太一開始沒有工作", "correct": "朱太太做完家事後才出門上班"},
@@ -1063,6 +1077,12 @@ def resolve_book_pack(pack: Optional[dict[str, Any]]) -> Optional[dict[str, Any]
         return merged
     merged = dict(merged)
     merged["story_excerpts"] = list(default.get("story_excerpts") or [])
+    # Book 2 (v2) corrected facts live in key_events too; older stored rows
+    # would otherwise keep the stale event list.
+    if title == "朱家故事" and default.get("key_events"):
+        merged["key_events"] = list(default["key_events"])
+    if default.get("illustration_notes"):
+        merged["illustration_notes"] = list(default["illustration_notes"])
     merged["orid_prompt_bank"] = dict(default.get("orid_prompt_bank") or {})
     if default.get("writing_rubric"):
         merged["writing_rubric"] = default["writing_rubric"]
@@ -3208,6 +3228,7 @@ async def _judge_synthesis_like_experimental(
         raise HTTPException(status_code=503, detail=_CHECK_UNAVAILABLE)
     if mismatch_quote:
         levels["content_integration"] = min(int(levels.get("content_integration", 2)), 2)
+    levels = cap_synthesis_levels_for_essay(levels, text, book_pack)
     return levels
 
 
@@ -3762,6 +3783,22 @@ async def writing_coach_chat(
                     2,
                 )
             ai_reply = ensure_synthesis_mismatch_reply(ai_reply, mismatch_quote)
+        if synthesis_levels:
+            synthesis_levels = cap_synthesis_levels_for_essay(
+                synthesis_levels, body, book_pack
+            )
+            synthesis_focus = first_synthesis_gap(synthesis_levels) or synthesis_focus
+            if synthesis_focus and all(
+                int(synthesis_levels.get(key) or 0) >= 3 for key in SYNTHESIS_CRITERIA_ORDER
+            ):
+                synthesis_focus = None
+        previous_draft = previous_synthesis_student_text(msgs, body)
+        if not essay_support_present(body, book_pack):
+            synthesis_focus = first_synthesis_gap(synthesis_levels) or "content_integration"
+            ai_reply = KEEP_ESSAY_REPLY
+        elif essay_lost_support(previous_draft, body, book_pack):
+            synthesis_focus = synthesis_focus or "content_integration"
+            ai_reply = KEEP_ESSAY_REPLY
         if synthesis_grounding_check is not None:
             coach_meta["synthesis_material_grounded"] = synthesis_grounding_check.grounded
             coach_meta["synthesis_grounding_status"] = synthesis_grounding_check.status
@@ -4007,6 +4044,9 @@ async def writing_coach_chat(
                     for b in calculate_earned_synthesis_badges(rubric_levels=synthesis_levels)
                     if b in badge_ids_available_for_week(week_num)
                 ]
+                previous_draft = previous_synthesis_student_text(msgs, body or "")
+                if withhold_new_synthesis_badges(body or "", previous_draft, book_pack):
+                    current_synth_badges = [b for b in current_synth_badges if b in prev_badges]
                 new_synth_badges = get_new_badges(prev_badges, current_synth_badges)
                 if new_synth_badges:
                     await record_badge_events(

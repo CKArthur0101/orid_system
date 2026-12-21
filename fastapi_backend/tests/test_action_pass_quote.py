@@ -88,3 +88,35 @@ def test_long_action_clause_beyond_old_60_char_window_still_judged():
     assert len(f"我會{filler}") > 60
     assert action_level3_gap(text) is None
     assert "走過去教他" in _quote_for_gap(text)
+
+
+# --- Dec-16 revision: judge every sentence; "我" not required for explicit steps ---
+_DEC15_TABLE = "一回家寫完功課就可以在家裡先幫忙收桌子，這樣媽媽等一下煮完飯就可以把煮好的飯放在桌上"
+_DEC15_WEAK_LAST_LINE = (
+    "以後如果我遇到\n需要幫忙的人，我會\n勇敢的幫他。\n下次當我想\n幫助他人的時候，\n"
+    "我會先問他需不需要幫忙。\n我可以做的一件\n小事是：\n無論如何都要做好人。"
+)
+_DEC15_BORROW = "下次如有人想借我的東西\n我會開心的借他用，\n且會心存善念的借他，我會很開心。"
+
+
+def test_sentence_without_wo_but_explicit_step_passes():
+    assert action_level3_gap(_DEC15_TABLE) is None
+    assert action_level3_gap("一回家寫完功課就可以在家裡幫忙洗碗、收桌子") is None
+
+
+def test_valid_action_is_not_hidden_by_weak_closing_line():
+    assert action_level3_gap(_DEC15_WEAK_LAST_LINE) is None
+    assert action_level3_gap(_DEC15_BORROW) is None
+
+
+def test_wishes_principles_and_story_text_still_do_not_pass():
+    assert action_level3_gap("我要努力") is not None
+    assert action_level3_gap("以後我會更主動一點。") is not None
+    assert action_level3_gap("跟別人分享就會有好成果。") is not None
+    pasted_story = (
+        "朱太太就會開始清洗早飯留下的碗盤。他們發現大家一起動手做家事真開心。"
+        "後來朱先生和他的孩子才知道媽媽的辛苦，於是一起分擔了。"
+    )
+    assert action_level3_gap(pasted_story) is not None
+    # 先生 must not be read as 先.
+    assert action_level3_gap("朱先生洗碗盤和燙衣服。") is not None

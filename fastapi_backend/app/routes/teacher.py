@@ -487,7 +487,10 @@ async def teacher_class_overview(
     student_rows = await db.execute(
         select(User, StudentClassMembership.seat_no)
         .join(StudentClassMembership, StudentClassMembership.student_id == User.id)
-        .where(StudentClassMembership.class_id == class_id)
+        .where(
+            StudentClassMembership.class_id == class_id,
+            User.research_excluded.is_(False),
+        )
         .order_by(StudentClassMembership.seat_no.asc().nulls_last(), User.email.asc())
     )
     student_pairs = student_rows.all()
@@ -758,7 +761,7 @@ async def teacher_student_summary(
 
     stu = await db.execute(select(User).where(User.id == student_id))
     student = stu.scalars().first()
-    if not student:
+    if not student or student.research_excluded:
         raise HTTPException(status_code=404, detail="Student not found")
 
     session = await _latest_orid_session_for_student_week(db, student_id, week)
@@ -903,9 +906,12 @@ async def teacher_student_chat_messages(
         raise HTTPException(status_code=403, detail="Class not assigned")
 
     member = await db.execute(
-        select(StudentClassMembership).where(
+        select(StudentClassMembership)
+        .join(User, User.id == StudentClassMembership.student_id)
+        .where(
             StudentClassMembership.class_id == class_id,
             StudentClassMembership.student_id == student_id,
+            User.research_excluded.is_(False),
         )
     )
     if not member.scalars().first():
@@ -1299,7 +1305,10 @@ async def teacher_research_overview(
     student_res = await db.execute(
         select(User)
         .join(StudentClassMembership, StudentClassMembership.student_id == User.id)
-        .where(StudentClassMembership.class_id == class_id)
+        .where(
+            StudentClassMembership.class_id == class_id,
+            User.research_excluded.is_(False),
+        )
         .order_by(User.email.asc())
     )
     students = student_res.scalars().all()
