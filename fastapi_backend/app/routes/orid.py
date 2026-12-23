@@ -49,7 +49,10 @@ PROMPTS_IMPORT_ERROR: Optional[str] = None
 CHECKER_OK = True
 CHECKER_IMPORT_ERROR: Optional[str] = None
 
-from app.prompts.shared_parts.book_context import build_book_context_block
+from app.prompts.shared_parts.book_context import (
+    build_book_context_block,
+    build_synthesis_book_context,
+)
 from app.prompts.builders.writing_feedback import build_genai_feedback_prompts
 from app.prompts.builders.writing_assist import build_writing_d1_prompts, build_writing_d2_prompts
 from app.prompts.parsers.writing_assist import parse_writing_assist_response
@@ -78,6 +81,8 @@ from app.services.orid_badges import (
 )
 from app.content.synthesis_rubric import (
     SYNTHESIS_CRITERIA_ORDER,
+    align_synthesis_reply_with_levels,
+    drop_false_synthesis_mismatch_reply,
     ensure_synthesis_mismatch_reply,
     first_synthesis_gap,
     normalize_synthesis_levels,
@@ -3189,9 +3194,7 @@ async def _judge_synthesis_like_experimental(
         mismatch_quote, text, book_pack
     )
     system_prompt = build_synthesis_coach_system_prompt(
-        book_context=build_book_context_block(
-            book_pack, max_events=8, max_excerpts=10, max_chars=3200
-        ),
+        book_context=build_synthesis_book_context(book_pack),
         week1_orid_lines=slots,
         source_weeks=prior_weeks,
         student_display_name=(getattr(user, "display_name", None) or "").strip() or None,
@@ -3707,11 +3710,9 @@ async def writing_coach_chat(
         mismatch_quote = clear_synthesis_mismatch_quote_if_book_supported(
             mismatch_quote, body, book_pack
         )
-        # Synthesis needs page excerpts; default max_excerpts=0 hid book dialogue
-        # and caused the model to deny in-book lines.
-        book_context = build_book_context_block(
-            book_pack, max_events=8, max_excerpts=10, max_chars=3200
-        )
+        # Synthesis needs the whole book, including the ending. The old caps
+        # stopped before the Zhu closing lines and caused false mismatches.
+        book_context = build_synthesis_book_context(book_pack)
         sys_p = build_synthesis_coach_system_prompt(
             book_context=book_context,
             week1_orid_lines=prior_orid_slots,
@@ -3799,6 +3800,13 @@ async def writing_coach_chat(
         elif essay_lost_support(previous_draft, body, book_pack):
             synthesis_focus = synthesis_focus or "content_integration"
             ai_reply = KEEP_ESSAY_REPLY
+        if synthesis_levels:
+            ai_reply = align_synthesis_reply_with_levels(
+                ai_reply, synthesis_levels, synthesis_focus
+            )
+        ai_reply = drop_false_synthesis_mismatch_reply(
+            ai_reply, body, book_pack, synthesis_focus
+        )
         if synthesis_grounding_check is not None:
             coach_meta["synthesis_material_grounded"] = synthesis_grounding_check.grounded
             coach_meta["synthesis_grounding_status"] = synthesis_grounding_check.status

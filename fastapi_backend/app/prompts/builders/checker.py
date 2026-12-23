@@ -3,7 +3,10 @@ from __future__ import annotations
 from typing import Any, Optional, Tuple
 import json
 
-from app.prompts.shared_parts.book_context import build_book_context_block
+from app.prompts.shared_parts.book_context import (
+    build_book_context_block,
+    build_synthesis_book_context,
+)
 from app.prompts.templates.checker import BOOK_GROUNDING_RULES, ORID_CHECKER_STAGE_RULES
 
 Stage = str  # "O" | "R" | "I" | "D" | "ALL"
@@ -110,12 +113,7 @@ def build_book_grounding_checker_prompts(
     stage = (stage or "O").strip().upper()
     if stage not in {"O", "R", "I", "D", "ALL"}:
         stage = "O"
-    book_context = build_book_context_block(
-        book_pack,
-        max_events=10,
-        max_excerpts=10,
-        max_chars=3200,
-    )
+    book_context = build_synthesis_book_context(book_pack)
     sys = f"""
 你是「教材事實核對器」。
 你的任務：判斷學生這句話是否可由 BOOK_CONTEXT 支持。

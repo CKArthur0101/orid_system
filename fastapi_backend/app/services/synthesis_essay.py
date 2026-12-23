@@ -40,7 +40,11 @@ _INSIGHT = (
     "不該",
     "不要只",
     "應該",
+    "學會",
 )
+# 「發現」單獨出現常是故事情節，例如「卻發現沒人招呼」。
+# 學生寫自己的體會時，比較常說「我發現」「才發現」。
+_INSIGHT_PHRASES = ("我發現", "才發現", "讓我發現")
 _STORY_FRAME = ("故事", "一開始", "後來", "有一天", "書裡", "書中")
 # Students often retell 朱家故事 with everyday family words instead of the book names.
 _STORY_ALIASES_BY_TITLE = {
@@ -72,7 +76,9 @@ def essay_parts(text: str, book_pack: dict[str, Any] | None = None) -> dict[str,
     names = _character_names(book_pack)
     story = any(name in raw for name in names) or any(cue in raw for cue in _STORY_FRAME)
     feeling = any(cue in raw for cue in _FEELING)
-    insight = any(cue in raw for cue in _INSIGHT)
+    insight = any(cue in raw for cue in _INSIGHT) or any(
+        phrase in raw for phrase in _INSIGHT_PHRASES
+    )
     action = action_level3_gap(raw, book_pack) is None
     return {
         "story": story,

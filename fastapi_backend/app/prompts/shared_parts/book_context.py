@@ -191,3 +191,21 @@ def build_book_context_block(
     if len(block) > max_chars:
         block = block[: max_chars - 3] + "..."
     return block
+
+
+def build_synthesis_book_context(book_pack: Optional[dict[str, Any]]) -> str:
+    """Full book facts for synthesis coaching and the book checker.
+
+    Short event/excerpt caps hid the Zhu ending, so true closing lines were
+    treated as mismatches. Synthesis and grounding need every event and excerpt.
+    """
+    events = book_pack.get("key_events") if isinstance(book_pack, dict) else None
+    excerpts = book_pack.get("story_excerpts") if isinstance(book_pack, dict) else None
+    event_count = len(events) if isinstance(events, list) else 0
+    excerpt_count = len(excerpts) if isinstance(excerpts, list) else 0
+    return build_book_context_block(
+        book_pack,
+        max_events=max(event_count, 1),
+        max_excerpts=max(excerpt_count, 1),
+        max_chars=8000,
+    )

@@ -99,3 +99,31 @@ def test_zhu_action_only_with_mama_still_cannot_earn_new_badges():
     capped = cap_synthesis_levels_for_essay(HIGH, action_only, BOOK2)
     assert capped["content_integration"] <= 2
     assert capped["coherence"] <= 2
+
+
+ZHU_DISCOVERED = (
+    "故事裡，因為朱先生和兩個兒子太懶惰，所以朱媽媽離開了他們，"
+    "他們獨自生活後才發現原來會做家事這麼重要。"
+)
+ZHU_DISCOVERED_FULL = (
+    ZHU_DISCOVERED
+    + "我覺得要感恩做家事的人。"
+    + "以後媽媽做家事的時候我會去幫她。"
+)
+ZHU_PLOT_DISCOVERED = (
+    "故事中朱先生跟小吉跟小利總是叫朱太太拿早餐。"
+    "有一天孩子們放學回來卻發現沒人招呼他們。"
+)
+
+
+def test_zhu_lesson_written_as_discovered_counts_as_insight():
+    assert essay_support_present(ZHU_DISCOVERED, BOOK2)
+    assert withhold_new_synthesis_badges(ZHU_DISCOVERED, "", BOOK2) is False
+    capped = cap_synthesis_levels_for_essay(HIGH, ZHU_DISCOVERED_FULL, BOOK2)
+    assert capped["content_integration"] == 3
+    assert capped["reflection_depth"] == 3
+
+
+def test_plot_sentence_with_discovered_does_not_count_as_insight():
+    assert essay_support_present(ZHU_PLOT_DISCOVERED, BOOK2) is False
+    assert withhold_new_synthesis_badges(ZHU_PLOT_DISCOVERED, "", BOOK2) is True

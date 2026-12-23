@@ -268,6 +268,36 @@ class TestCalculateEarnedSynthesisBadge:
         assert "？" not in reply
         assert "?" not in reply
 
+    def test_completion_card_is_removed_when_final_levels_are_not_all_passing(self):
+        from app.content.synthesis_rubric import align_synthesis_reply_with_levels
+
+        pass_card = (
+            "你已經做到：\n你寫出朱媽媽離開後，大家才發現做家事的重要。\n\n"
+            "本階段完成：\n這次四個部分都已經完成，不需要再修改。\n\n"
+            "下一步：\n可以保留現在的內容並儲存作品。"
+        )
+        levels = {
+            "content_integration": 2,
+            "coherence": 3,
+            "reflection_depth": 3,
+            "action_application": 3,
+        }
+        aligned = align_synthesis_reply_with_levels(pass_card, levels, "content_integration")
+        assert "本階段完成" not in aligned
+        assert "再想一想：" in aligned
+
+        kept = align_synthesis_reply_with_levels(
+            pass_card,
+            {
+                "content_integration": 3,
+                "coherence": 3,
+                "reflection_depth": 3,
+                "action_application": 3,
+            },
+            None,
+        )
+        assert "本階段完成" in kept
+
     def test_mismatch_reply_names_the_student_sentence(self):
         reply = ensure_synthesis_mismatch_reply(
             "你已經做到：\n你寫到阿松爺爺把葡萄分給全班。\n再想一想：\n可以多說分享。\n可以這樣修改：\n哪個地方讓你覺得分享很好？",

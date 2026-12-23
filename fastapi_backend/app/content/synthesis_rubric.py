@@ -202,6 +202,45 @@ def _reply_already_names_mismatch(text: str, span: str) -> bool:
     return any(span[i : i + window] in text for i in range(0, len(span) - window + 1))
 
 
+def drop_false_synthesis_mismatch_reply(
+    model_reply: str | None,
+    student_text: str,
+    book_pack: dict[str, Any] | None,
+    focus: str | None,
+) -> str:
+    """Remove a 對不上 reminder when the quoted sentence is in the book or is a life example."""
+    text = (model_reply or "").strip()
+    false_mismatch_cues = (
+        "對不上",
+        "故事裡沒有",
+        "書裡沒有",
+        "不在書",
+        "不太一樣",
+        "和書不符",
+        "跟故事不符",
+        "和故事不符",
+    )
+    if not text or not any(cue in text for cue in false_mismatch_cues):
+        return text
+    from app.prompts.policy.grounding import clear_synthesis_mismatch_quote_if_book_supported
+
+    quotes = re.findall(r"[「『]([^」』]{2,80})[」』]", text)
+    if not quotes:
+        return text
+    saw_false = False
+    for quote in quotes:
+        remaining = clear_synthesis_mismatch_quote_if_book_supported(
+            quote, student_text or quote, book_pack
+        )
+        if remaining:
+            return text
+        saw_false = True
+    if not saw_false:
+        return text
+    gap = focus if focus in SYNTHESIS_CRITERIA_ORDER else "content_integration"
+    return synthesis_fallback_reply(gap)
+
+
 def ensure_synthesis_mismatch_reply(model_reply: str | None, quote: str) -> str:
     """Keep the model's sentences when they already name the mismatch.
 
@@ -240,6 +279,24 @@ def _looks_like_pass_card(text: str) -> bool:
     if "再想一想" in (text or ""):
         return False
     return "本階段完成" in (text or "")
+
+
+def align_synthesis_reply_with_levels(
+    reply: str | None,
+    levels: dict[str, Any] | None,
+    focus: str | None,
+) -> str:
+    """Drop a completion card when the final scores are no longer all passing."""
+    text = (reply or "").strip()
+    normalized = normalize_synthesis_levels(levels)
+    complete = all(
+        normalized.get(key, 0) >= int(SYNTHESIS_RUBRIC["pass_level"])
+        for key in SYNTHESIS_CRITERIA_ORDER
+    )
+    if complete or "本階段完成" not in text:
+        return text
+    gap = focus if focus in SYNTHESIS_CRITERIA_ORDER else first_synthesis_gap(normalized)
+    return synthesis_fallback_reply(gap or "content_integration")
 
 
 def synthesis_visible_reply(model_reply: str | None, focus: str | None) -> str:

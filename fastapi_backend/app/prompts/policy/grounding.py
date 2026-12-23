@@ -868,7 +868,8 @@ _BOOK_EVENT_PARAPHRASE_GROUPS_BY_TITLE: dict[str, tuple[tuple[str, ...], ...]] =
         ),
         ("像豬圈", "家裡很亂", "家裡亂七八糟", "家裡變得很髒", "沒人整理家裡"),
         ("一起分工", "一起做家事", "大家幫忙", "全家幫忙", "爸爸和孩子開始做家事"),
-        ("修車", "修理車子", "把車修好", "媽媽會修車"),
+        ("修車", "修理車子", "把車修好", "媽媽會修車", "修好了車子", "修好車子", "幫忙修好車子"),
+        ("留下來", "留了下來", "把他們留下來", "哀求留下來", "決定留下", "朱太太就留了下來"),
         ("車子", "一輛車", "漂亮的車", "車庫"),
         ("看電視", "看電視機", "坐在沙發上看電視", "躺在沙發上看電視"),
         ("變成豬", "變成小豬", "變成豬的樣子", "豬鼻子", "豬耳朵", "長出豬鼻", "像豬一樣"),
@@ -1173,7 +1174,9 @@ def synthesis_mismatch_quote_is_book_supported(
     if not blob:
         return False
     qn = normalize_match_text(q)
-    if len(qn) >= 8 and qn in blob:
+    # Short book dialogue such as 「求求你留下來吧」 is 7 characters after
+    # punctuation is removed. The raw quote is already required to be at least 4.
+    if len(qn) >= 4 and qn in blob:
         return True
     # Long contiguous overlap with book blob (verbatim paste with light edits).
     if len(qn) >= 16:
@@ -1192,16 +1195,57 @@ def synthesis_mismatch_quote_is_book_supported(
     return False
 
 
+_STUDENT_LIFE_MARKERS: tuple[str, ...] = (
+    "書包",
+    "我家",
+    "我們家",
+    "我家裡",
+    "我們班",
+)
+
+
+def _story_character_names(book_pack: Optional[dict[str, Any]]) -> tuple[str, ...]:
+    names = ["朱先生", "朱太太", "小吉", "小利", "朱家"]
+    if isinstance(book_pack, dict):
+        for item in book_pack.get("characters") or []:
+            if isinstance(item, dict):
+                name = str(item.get("name") or "").strip()
+            else:
+                name = str(item or "").strip()
+            if name and name not in names:
+                names.append(name)
+    return tuple(names)
+
+
+def synthesis_mismatch_quote_is_student_life_example(
+    quote: str,
+    book_pack: Optional[dict[str, Any]],
+) -> bool:
+    """True when the quote is the student's own life example, not a story claim."""
+    q = (quote or "").strip()
+    if len(q) < 4:
+        return False
+    if any(name and name in q for name in _story_character_names(book_pack)):
+        return False
+    if extract_wrong_concrete_noun(q, book_pack):
+        return False
+    if any(marker in q for marker in _STUDENT_LIFE_MARKERS):
+        return True
+    return bool(re.search(r"(以後|下次).{0,8}我(會|要|可以)", q))
+
+
 def clear_synthesis_mismatch_quote_if_book_supported(
     quote: str,
     student_text: str,
     book_pack: Optional[dict[str, Any]],
 ) -> str:
-    """Return '' when the mismatch quote is book-supported; otherwise keep quote."""
+    """Return '' when the mismatch quote is book-supported or a life example."""
     q = (quote or "").strip()
     if not q:
         return ""
     if synthesis_mismatch_quote_is_book_supported(q, student_text, book_pack):
+        return ""
+    if synthesis_mismatch_quote_is_student_life_example(q, book_pack):
         return ""
     return q
 
